@@ -1,0 +1,465 @@
+import {
+  ipv4ToNumber,
+  numberToIpv4,
+  type Device,
+  type Port,
+  type DhcpPool,
+} from "./model.ts";
+import { type Topology, type NetworkNode } from "./projects.ts";
+import {
+  contains,
+  validateHost,
+  validateDhcp,
+  validateNetwork,
+} from "./validation.ts";
+
+export interface Diagnostic {
+  severity: "error" | "warning";
+  message: string;
+}
+interface Endpoint {
+  node: NetworkNode;
+  port: Port;
+  tag: number;
+  address: string;
+  prefix: number;
+  gateway?: string;
+  dhcp?: boolean;
+}
+interface Hop {
+  endpoint: Endpoint;
+  next: Endpoint;
+}
+export interface SimulationResult {
+  reachable: boolean;
+  path: string[];
+  message: string;
+}
+const switching = (device: Device) =>
+  device.kind === "switch" || device.kind === "ap";
+const routing = (device: Device) =>
+  device.kind === "router" || device.kind === "firewall";
+const tags = (port: Port) =>
+  port.allowedVlans.split(",").map((value) => Number(value.trim()));
+function ingress(port: Port, tag: number): number | undefined {
+  if (port.mode === "access") return tag === 0 ? port.vlan : undefined;
+  if (port.mode === "trunk") {
+    const vlan = tag || 1;
+    return tags(port).includes(vlan) ? vlan : undefined;
+  }
+}
+function egress(port: Port, vlan: number): number | undefined {
+  if (port.mode === "access") return port.vlan === vlan ? 0 : undefined;
+  if (port.mode === "trunk" && tags(port).includes(vlan))
+    return vlan === 1 ? 0 : vlan;
+}
+function endpoints(topology: Topology): Endpoint[] {
+  return topology.nodes
+    .filter((node) => !switching(node.data))
+    .flatMap((node) =>
+      node.data.ports
+        .filter((port) => port.enabled)
+        .flatMap((port) => [
+          ...(port.address || port.dhcp
+            ? [
+                {
+                  node,
+                  port,
+                  tag: 0,
+                  address: port.address,
+                  prefix: port.prefix,
+                  gateway: port.gateway,
+                  dhcp: port.dhcp,
+                },
+              ]
+            : []),
+          ...(port.subinterfaces ?? [])
+            .filter((sub) => sub.enabled && sub.address)
+            .map((sub) => ({
+              node,
+              port,
+              tag: sub.vlan,
+              address: sub.address,
+              prefix: sub.prefix,
+            })),
+        ]),
+    );
+}
+function endpointKey(e: Endpoint) {
+  return JSON.stringify([e.node.id, e.port.name, e.tag]);
+}
+function linkPath(
+  topology: Topology,
+  source: Endpoint,
+  target: Endpoint,
+): string[] | undefined {
+  if (source.node.id === target.node.id) return undefined;
+  const queue = [
+    {
+      node: source.node.id,
+      port: source.port.name,
+      tag: source.tag,
+      path: [source.node.id],
+    },
+  ];
+  const visited = new Set<string>();
+  const byId = new Map(topology.nodes.map((node) => [node.id, node]));
+  for (let i = 0; i < queue.length; i++) {
+    const state = queue[i],
+      key = JSON.stringify([state.node, state.port, state.tag]);
+    if (visited.has(key)) continue;
+    visited.add(key);
+    for (const edge of topology.edges) {
+      let id: string, portName: string | null | undefined;
+      if (edge.source === state.node && edge.sourceHandle === state.port) {
+        id = edge.target;
+        portName = edge.targetHandle;
+      } else if (
+        edge.target === state.node &&
+        edge.targetHandle === state.port
+      ) {
+        id = edge.source;
+        portName = edge.sourceHandle;
+      } else continue;
+      const device = byId.get(id),
+        port = device?.data.ports.find((p) => p.name === portName);
+      if (!device || !port?.enabled) continue;
+      const path = [...state.path, id];
+      if (
+        id === target.node.id &&
+        port.name === target.port.name &&
+        state.tag === target.tag
+      )
+        return path;
+      if (!switching(device.data)) continue;
+      const vlan = ingress(port, state.tag);
+      if (vlan === undefined) continue;
+      if (vlan !== 1 && !device.data.vlans.some((v) => v.id === vlan)) continue;
+      for (const next of device.data.ports) {
+        if (!next.enabled || next.name === port.name) continue;
+        const tag = egress(next, vlan);
+        if (tag !== undefined)
+          queue.push({ node: id, port: next.name, tag, path });
+      }
+    }
+  }
+}
+function resolveEndpoints(topology: Topology): Endpoint[] {
+  const list = endpoints(topology);
+  const used = new Set(list.map((e) => e.address).filter(Boolean));
+  const pools = topology.nodes.flatMap((node) =>
+    (node.data.dhcpPools ?? []).map((pool) => ({ node, pool })),
+  );
+  for (const client of list.filter((e) => e.dhcp && !e.address)) {
+    for (const { node, pool } of pools) {
+      const gateway = list.find(
+        (e) => e.node.id === node.id && e.address === pool.gateway,
+      );
+      if (!gateway || !linkPath(topology, client, gateway)) continue;
+      let first: number, last: number;
+      try {
+        validateDhcp(node.data);
+        first = ipv4ToNumber(pool.first);
+        last = ipv4ToNumber(pool.last);
+      } catch {
+        continue;
+      }
+      while (first <= last && used.has(numberToIpv4(first))) first++;
+      if (first > last) continue;
+      client.address = numberToIpv4(first);
+      client.prefix = pool.prefix;
+      client.gateway = pool.gateway;
+      used.add(client.address);
+      break;
+    }
+  }
+  return list;
+}
+export function diagnose(topology: Topology): Diagnostic[] {
+  const issues: Diagnostic[] = [];
+  const error = (message: string) =>
+    issues.push({ severity: "error", message });
+  const warn = (message: string) =>
+    issues.push({ severity: "warning", message });
+  const addresses = new Map<string, string>();
+  const names = new Set<string>();
+  for (const node of topology.nodes) {
+    const d = node.data,
+      name = d.hostname || node.id;
+    if (!d.hostname.trim() || names.has(name.toLowerCase()))
+      error(`${name} : nom vide ou dupliqué.`);
+    names.add(name.toLowerCase());
+    const recordAddress = (address: string, prefix: number, port: string) => {
+      if (!address) return;
+      try {
+        validateHost(address, prefix);
+        const canonical = numberToIpv4(ipv4ToNumber(address));
+        if (addresses.has(canonical))
+          error(
+            `${name} : IPv4 ${canonical} déjà utilisée par ${addresses.get(canonical)}.`,
+          );
+        else addresses.set(canonical, `${name} ${port}`);
+      } catch (e) {
+        error(`${name} ${port} : ${(e as Error).message}`);
+      }
+    };
+    for (const p of d.ports) {
+      recordAddress(p.address, p.prefix, p.name);
+      for (const sub of p.subinterfaces ?? [])
+        recordAddress(sub.address, sub.prefix, `${p.name}.${sub.vlan}`);
+      if (p.gateway)
+        try {
+          ipv4ToNumber(p.gateway);
+          if (p.address && !contains(p, p.gateway))
+            error(`${name} : passerelle hors du sous-réseau.`);
+        } catch (e) {
+          error((e as Error).message);
+        }
+    }
+    for (const route of d.routes ?? [])
+      try {
+        validateNetwork(route.network, route.prefix);
+        ipv4ToNumber(route.nextHop);
+      } catch (e) {
+        error(`${name} : ${(e as Error).message}`);
+      }
+    try {
+      validateDhcp(d);
+    } catch (e) {
+      error(`${name} : ${(e as Error).message}`);
+    }
+  }
+  for (const edge of topology.edges) {
+    const a = topology.nodes.find((n) => n.id === edge.source),
+      b = topology.nodes.find((n) => n.id === edge.target),
+      p = a?.data.ports.find((p) => p.name === edge.sourceHandle),
+      q = b?.data.ports.find((p) => p.name === edge.targetHandle);
+    if (!a || !b || !p || !q) {
+      error(`Lien ${edge.id} : port introuvable.`);
+      continue;
+    }
+    if (!p.enabled || !q.enabled)
+      warn(`${a.data.hostname} ↔ ${b.data.hostname} : interface désactivée.`);
+    if (
+      switching(a.data) &&
+      switching(b.data) &&
+      p.mode === "access" &&
+      q.mode === "access" &&
+      p.vlan !== q.vlan
+    )
+      warn(`${a.data.hostname} ↔ ${b.data.hostname} : VLAN access différents.`);
+    if (
+      p.mode === "trunk" &&
+      q.mode === "trunk" &&
+      !tags(p).some((vlan) => tags(q).includes(vlan))
+    )
+      error(
+        `${a.data.hostname} ↔ ${b.data.hostname} : aucun VLAN trunk commun.`,
+      );
+  }
+  return issues;
+}
+function aclAllows(endpoint: Endpoint, source: string, destination: string) {
+  if (!endpoint.port.aclIn) return true;
+  const acl = endpoint.node.data.acls?.find(
+    (acl) => acl.name === endpoint.port.aclIn,
+  );
+  const rule = acl?.rules.find(
+    (rule) =>
+      contains(rule.source, source) && contains(rule.destination, destination),
+  );
+  return rule?.action === "permit";
+}
+function walk(
+  topology: Topology,
+  all: Endpoint[],
+  start: Endpoint,
+  target: Endpoint,
+): SimulationResult {
+  let current = start,
+    path = [start.node.id];
+  const visited = new Set<string>();
+  const failure = (message: string): SimulationResult => ({
+    reachable: false,
+    path,
+    message,
+  });
+  const peer = (out: Endpoint, address: string) =>
+    all.find(
+      (e) =>
+        e.address === address &&
+        e.node.id !== out.node.id &&
+        contains(out, address) &&
+        linkPath(topology, out, e),
+    );
+  while (true) {
+    if (
+      current.node.id === target.node.id &&
+      (current.address === target.address || routing(current.node.data))
+    )
+      return { reachable: true, path, message: "Destination atteinte." };
+    const key = endpointKey(current);
+    if (visited.has(key)) return failure("Boucle de routage détectée.");
+    visited.add(key);
+    let hop: Hop | undefined;
+    if (!routing(current.node.data)) {
+      const nextAddress = contains(current, target.address)
+        ? target.address
+        : current.gateway;
+      if (!nextAddress)
+        return failure(`${current.node.data.hostname} : passerelle manquante.`);
+      const next = peer(current, nextAddress);
+      if (next) hop = { endpoint: current, next };
+    } else {
+      const own = all.filter((e) => e.node.id === current.node.id && e.address);
+      const directly = own
+        .filter((e) => contains(e, target.address))
+        .sort((a, b) => b.prefix - a.prefix);
+      for (const out of directly) {
+        const next = peer(out, target.address);
+        if (next) {
+          hop = { endpoint: out, next };
+          break;
+        }
+      }
+      if (!hop && directly.length)
+        return failure(
+          `${current.node.data.hostname} : destination inaccessible sur le réseau connecté.`,
+        );
+      if (!hop) {
+        const route = (current.node.data.routes ?? [])
+          .filter((r) =>
+            contains({ address: r.network, prefix: r.prefix }, target.address),
+          )
+          .sort((a, b) => b.prefix - a.prefix)[0];
+        if (route) {
+          for (const out of own) {
+            const next = peer(out, route.nextHop);
+            if (next) {
+              hop = { endpoint: out, next };
+              break;
+            }
+          }
+        }
+      }
+      if (!hop && current.node.data.ospf) {
+        // Single-area reachability approximation: discover routers that share an active OSPF interface.
+        const queue = own
+          .filter((e) => e.port.ospfArea !== undefined)
+          .map((e) => ({ out: e, first: undefined as Hop | undefined }));
+        const seen = new Set<string>([current.node.id]);
+        for (let i = 0; i < queue.length && !hop; i++) {
+          const { out, first } = queue[i];
+          for (const remote of all.filter(
+            (e) =>
+              e.node.data.ospf &&
+              e.port.ospfArea === out.port.ospfArea &&
+              e.address &&
+              contains(out, e.address) &&
+              !seen.has(e.node.id),
+          )) {
+            if (!linkPath(topology, out, remote)) continue;
+            seen.add(remote.node.id);
+            const candidate = first ?? { endpoint: out, next: remote };
+            const interfaces = all.filter(
+              (e) => e.node.id === remote.node.id && e.address,
+            );
+            if (interfaces.some((e) => contains(e, target.address))) {
+              hop = candidate;
+              break;
+            }
+            for (const e of interfaces.filter(
+              (e) => e.port.ospfArea === out.port.ospfArea,
+            ))
+              queue.push({ out: e, first: candidate });
+          }
+        }
+      }
+    }
+    if (!hop)
+      return failure(
+        `${current.node.data.hostname} : aucune route ou liaison utilisable.`,
+      );
+    const link = linkPath(topology, hop.endpoint, hop.next);
+    if (!link) return failure("Liaison de niveau 2 introuvable.");
+    path = [...path, ...link.slice(1)];
+    if (!aclAllows(hop.next, start.address, target.address))
+      return failure(
+        `${hop.next.node.data.hostname} : paquet ICMP bloqué par une ACL.`,
+      );
+    current = hop.next;
+  }
+}
+export function simulatePing(
+  topology: Topology,
+  sourceId: string,
+  targetId: string,
+): SimulationResult {
+  try {
+    const invalid = diagnose(topology).find(
+      (issue) => issue.severity === "error",
+    );
+    if (invalid)
+      return { reachable: false, path: [], message: invalid.message };
+    const all = resolveEndpoints(topology).filter((e) => e.address);
+    const source = all.find((e) => e.node.id === sourceId),
+      target = all.find((e) => e.node.id === targetId);
+    if (!source || !target || sourceId === targetId)
+      return {
+        reachable: false,
+        path: [],
+        message:
+          "Sélectionnez deux équipements distincts avec une IPv4 active (statique ou DHCP).",
+      };
+    if (topology.nodes.some((n) => n.data.nat))
+      return {
+        reachable: false,
+        path: [],
+        message:
+          "La simulation logique de NAT n’est pas encore prise en charge.",
+      };
+    const outward = walk(topology, all, source, target);
+    if (!outward.reachable) return outward;
+    const back = walk(topology, all, target, source);
+    if (!back.reachable)
+      return { ...back, message: `Trajet retour : ${back.message}` };
+    return {
+      ...outward,
+      message: `ICMP ${source.address} → ${target.address} : aller-retour possible.`,
+    };
+  } catch (e) {
+    return {
+      reachable: false,
+      path: [],
+      message: `Configuration invalide : ${(e as Error).message}`,
+    };
+  }
+}
+export function listDhcpLeases(topology: Topology) {
+  return resolveEndpoints(topology)
+    .filter((e) => e.dhcp)
+    .map((e) => ({
+      hostname: e.node.data.hostname,
+      address: e.address,
+      prefix: e.prefix,
+      gateway: e.gateway ?? "",
+    }));
+}
+export function poolForNetwork(
+  name: string,
+  address: string,
+  prefix: number,
+): DhcpPool {
+  validateNetwork(address, prefix);
+  if (prefix > 29) throw new Error("Choisissez un réseau /29 ou plus grand.");
+  const value = ipv4ToNumber(address);
+  return {
+    name,
+    address,
+    prefix,
+    gateway: numberToIpv4(value + 1),
+    first: numberToIpv4(value + 2),
+    last: numberToIpv4(value + 2 ** (32 - prefix) - 2),
+    dns: "",
+  };
+}

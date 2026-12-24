@@ -1,8 +1,51 @@
-export type DeviceKind = "switch" | "router" | "pc";
+export type DeviceKind = "switch" | "router" | "pc" | "firewall" | "ap";
 export type PortMode = "access" | "trunk" | "routed";
 export interface Vlan {
   id: number;
   name: string;
+}
+export interface Address {
+  address: string;
+  prefix: number;
+}
+export interface Subinterface extends Address {
+  vlan: number;
+  enabled: boolean;
+}
+export interface StaticRoute {
+  network: string;
+  prefix: number;
+  nextHop: string;
+}
+export interface DhcpPool extends Address {
+  name: string;
+  gateway: string;
+  first: string;
+  last: string;
+  dns: string;
+}
+export interface Ospf {
+  process: number;
+  routerId: string;
+}
+export interface AclRule {
+  action: "permit" | "deny";
+  protocol: "ip" | "icmp";
+  source: Address;
+  destination: Address;
+}
+export interface AccessList {
+  name: string;
+  rules: AclRule[];
+}
+export interface Nat {
+  network: string;
+  prefix: number;
+  outside: string;
+}
+export interface Bundle {
+  id: number;
+  ports: string[];
 }
 export interface Port {
   name: string;
@@ -12,6 +55,14 @@ export interface Port {
   address: string;
   prefix: number;
   enabled: boolean;
+  gateway?: string;
+  dhcp?: boolean;
+  ipv6?: string;
+  subinterfaces?: Subinterface[];
+  ospfArea?: number;
+  natRole?: "inside" | "outside";
+  aclIn?: string;
+  portfast?: boolean;
 }
 export interface Device extends Record<string, unknown> {
   vendor: string;
@@ -19,16 +70,27 @@ export interface Device extends Record<string, unknown> {
   hostname: string;
   vlans: Vlan[];
   ports: Port[];
+  model?: string;
+  ssids?: { name: string; vlan: number }[];
+  routes?: StaticRoute[];
+  dhcpPools?: DhcpPool[];
+  ospf?: Ospf;
+  acls?: AccessList[];
+  nat?: Nat;
+  stp?: "rapid-pvst" | "pvst";
+  bundles?: Bundle[];
 }
 export interface Configuration {
   filename: string;
   text: string;
+  instructions?: string;
 }
 export interface VendorAdapter {
   id: string;
   name: string;
   deviceKinds: DeviceKind[];
-  createDevice(kind: DeviceKind, hostname: string): Device;
+  profiles?: { id: string; name: string; kind: DeviceKind }[];
+  createDevice(kind: DeviceKind, hostname: string, profile?: string): Device;
   generate(device: Device): Configuration;
 }
 

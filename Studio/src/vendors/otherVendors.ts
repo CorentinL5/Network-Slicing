@@ -1,0 +1,430 @@
+import {
+  ipv4ToNumber,
+  subnetMask,
+  type Device,
+  type DeviceKind,
+  type Port,
+  type VendorAdapter,
+} from "../network/model.ts";
+
+function makePort(name: string, mode: Port["mode"]): Port {
+  return {
+    name,
+    mode,
+    vlan: 1,
+    allowedVlans: "1",
+    address: "",
+    prefix: 24,
+    enabled: false,
+  };
+}
+
+function validateDevice(device: Device, vendor: string, kind: DeviceKind) {
+  if (device.vendor !== vendor || device.kind !== kind)
+    throw new Error("Profil d’équipement incompatible.");
+  if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(device.hostname))
+    throw new Error("Nom d’équipement invalide.");
+  if (
+    device.routes?.length ||
+    device.dhcpPools?.length ||
+    device.ospf ||
+    device.acls?.length ||
+    device.nat ||
+    device.stp ||
+    device.bundles?.length ||
+    device.ports.some(
+      (port) =>
+        port.gateway ||
+        port.dhcp ||
+        port.ipv6 ||
+        port.subinterfaces?.length ||
+        port.ospfArea !== undefined ||
+        port.natRole ||
+        port.aclIn ||
+        port.portfast,
+    )
+  ) {
+    throw new Error(
+      "Ce profil ne prend pas encore en charge les fonctions réseau avancées.",
+    );
+  }
+  const ids = new Set([1]);
+  const names = new Set(["default"]);
+  for (const vlan of device.vlans) {
+    if (
+      !Number.isInteger(vlan.id) ||
+      vlan.id < 2 ||
+      vlan.id > 4094 ||
+      ids.has(vlan.id) ||
+      !/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(vlan.name) ||
+      names.has(vlan.name.toLowerCase())
+    ) {
+      throw new Error(`VLAN invalide ou dupliqué : ${vlan.id}`);
+    }
+    ids.add(vlan.id);
+    names.add(vlan.name.toLowerCase());
+  }
+  return ids;
+}
+
+function trunkVlans(port: Port, ids: Set<number>): number[] {
+  const values = port.allowedVlans.split(",").map((value) => value.trim());
+  if (values.some((value) => !/^\d+$/.test(value) || !ids.has(Number(value)))) {
+    throw new Error(`${port.name} : liste de VLAN invalide.`);
+  }
+  return [...new Set(values.map(Number))];
+}
+
+function switchAdapter(
+  id: string,
+  name: string,
+  portNames: string[],
+  render: (device: Device, ids: Set<number>) => string[],
+  extension = "txt",
+): VendorAdapter {
+  return {
+    id,
+    name,
+    deviceKinds: ["switch"],
+    createDevice(kind, hostname) {
+      if (kind !== "switch")
+        throw new Error("Ce profil prend en charge les switches L2.");
+      return {
+        vendor: id,
+        kind,
+        hostname,
+        vlans: [],
+        ports: portNames.map((name) => makePort(name, "access")),
+      };
+    },
+    generate(device) {
+      const ids = validateDevice(device, id, "switch");
+      if (
+        device.ports.length !== portNames.length ||
+        device.ports.some((port, index) => port.name !== portNames[index])
+      ) {
+        throw new Error(
+          "Les interfaces ne correspondent pas au profil du switch.",
+        );
+      }
+      for (const port of device.ports) {
+        if (port.mode === "access" && !ids.has(port.vlan))
+          throw new Error(`${port.name} : VLAN ${port.vlan} absent.`);
+        if (port.mode === "trunk") trunkVlans(port, ids);
+        if (port.mode !== "access" && port.mode !== "trunk")
+          throw new Error(`${port.name} : mode de port invalide.`);
+      }
+      return {
+        filename: `${device.hostname}.${extension}`,
+        text: render(device, ids).join("\n") + "\n",
+      };
+    },
+  };
+}
+
+const cxPorts = Array.from({ length: 8 }, (_, i) => `1/1/${i + 1}`);
+export const arubaAdapter = switchAdapter(
+  "aruba",
+  "Aruba AOS-CX",
+  cxPorts,
+  (device, ids) => {
+    const lines = ["configure terminal", `hostname ${device.hostname}`];
+    for (const vlan of device.vlans)
+      lines.push(`vlan ${vlan.id}`, ` name ${vlan.name}`, " exit");
+    for (const port of device.ports) {
+      lines.push(`interface ${port.name}`, " no routing");
+      if (port.mode === "access") lines.push(` vlan access ${port.vlan}`);
+      else lines.push(` vlan trunk allowed ${trunkVlans(port, ids).join(",")}`);
+      lines.push(port.enabled ? " no shutdown" : " shutdown", " exit");
+    }
+    return [...lines, "end", "write memory"];
+  },
+);
+
+const junosPorts = Array.from({ length: 8 }, (_, i) => `ge-0/0/${i}`);
+export const juniperAdapter = switchAdapter(
+  "juniper",
+  "Juniper Junos EX (ELS)",
+  junosPorts,
+  (device, ids) => {
+    const lines = ["configure", `set system host-name ${device.hostname}`];
+    const vlanName = (id: number) =>
+      id === 1 ? "default" : device.vlans.find((vlan) => vlan.id === id)!.name;
+    for (const vlan of device.vlans)
+      lines.push(`set vlans ${vlan.name} vlan-id ${vlan.id}`);
+    for (const port of device.ports) {
+      const base = `set interfaces ${port.name} unit 0 family ethernet-switching`;
+      const members =
+        port.mode === "access" ? [port.vlan] : trunkVlans(port, ids);
+      lines.push(`${base} interface-mode ${port.mode}`);
+      for (const id of members)
+        lines.push(`${base} vlan members ${vlanName(id)}`);
+      if (!port.enabled) lines.push(`set interfaces ${port.name} disable`);
+    }
+    return [...lines, "commit check", "commit", "exit"];
+  },
+);
+
+export const alcatelAdapter = switchAdapter(
+  "alcatel",
+  "Alcatel-Lucent OmniSwitch AOS 8",
+  cxPorts,
+  (device, ids) => {
+    const lines = [`system name ${device.hostname}`];
+    for (const vlan of device.vlans)
+      lines.push(`vlan ${vlan.id} name ${vlan.name}`);
+    for (const port of device.ports) {
+      if (port.mode === "access")
+        lines.push(`vlan ${port.vlan} members port ${port.name} untagged`);
+      else {
+        const members = trunkVlans(port, ids);
+        if (!members.includes(1))
+          throw new Error(
+            `${port.name} : ce profil OmniSwitch exige le VLAN natif 1.`,
+          );
+        for (const id of members) {
+          lines.push(
+            `vlan ${id} members port ${port.name} ${id === 1 ? "untagged" : "tagged"}`,
+          );
+        }
+      }
+      lines.push(
+        `interfaces port ${port.name} admin-state ${port.enabled ? "enable" : "disable"}`,
+      );
+    }
+    return [...lines, "write memory"];
+  },
+);
+
+function controllerAdapter(
+  id: string,
+  name: string,
+  platform: string,
+  steps: string[],
+): VendorAdapter {
+  const base = switchAdapter(
+    id,
+    name,
+    Array.from({ length: 8 }, (_, i) => `Port${i + 1}`),
+    (device, ids) => {
+      const lines = [
+        `# ${platform} — ${device.hostname}`,
+        "",
+        "Réglages à appliquer dans le contrôleur.",
+        "",
+        "## Réseaux",
+        "",
+        "VLAN 1 : réseau par défaut.",
+      ];
+      for (const vlan of device.vlans)
+        lines.push(
+          `- Créer le réseau ${vlan.name} avec le VLAN ID ${vlan.id}.`,
+        );
+      lines.push("", "## Ports", "", ...steps, "");
+      for (const port of device.ports) {
+        if (port.mode === "trunk" && !trunkVlans(port, ids).includes(1)) {
+          throw new Error(
+            `${port.name} : ce profil de contrôleur exige le VLAN natif 1.`,
+          );
+        }
+        const vlan =
+          port.mode === "access"
+            ? `VLAN natif ${port.vlan}, aucun VLAN marqué`
+            : `VLAN natif 1, VLAN marqués ${
+                trunkVlans(port, ids)
+                  .filter((id) => id !== 1)
+                  .join(", ") || "aucun"
+              }`;
+        lines.push(
+          `- ${port.name} — ${port.enabled ? "activé" : "désactivé"}, ${vlan}.`,
+        );
+      }
+      return lines;
+    },
+    "md",
+  );
+  return {
+    ...base,
+    deviceKinds: ["switch", "ap"],
+    createDevice(kind, hostname) {
+      if (kind !== "ap") return base.createDevice(kind, hostname);
+      return {
+        vendor: id,
+        kind,
+        hostname,
+        model: `${platform} AP`,
+        vlans: [],
+        ssids: [],
+        ports: [{ ...makePort("Uplink", "trunk"), allowedVlans: "1" }],
+      };
+    },
+    generate(device) {
+      if (device.kind !== "ap") return base.generate(device);
+      const ids = validateDevice(device, id, "ap");
+      const uplink = device.ports[0];
+      if (
+        device.ports.length !== 1 ||
+        uplink.name !== "Uplink" ||
+        uplink.mode !== "trunk"
+      )
+        throw new Error("Le profil AP utilise un port uplink trunk.");
+      const allowed = trunkVlans(uplink, ids);
+      if (!allowed.includes(1))
+        throw new Error("Le port uplink doit inclure le VLAN natif 1.");
+      const lines = [
+        `# ${platform} — ${device.hostname}`,
+        "",
+        "## Point d’accès",
+        `Uplink ${uplink.enabled ? "actif" : "désactivé"} : VLAN natif 1, VLAN marqués ${allowed.filter((v) => v !== 1).join(", ") || "aucun"}.`,
+        "Configurer ces VLAN sur le switch raccordé. Laisser le réseau de gestion intact.",
+        "",
+        "## Réseaux Wi-Fi",
+      ];
+      for (const vlan of device.vlans)
+        lines.push(`- Créer le réseau VLAN ${vlan.id} (${vlan.name}).`);
+      const used = new Set<string>();
+      for (const ssid of device.ssids ?? []) {
+        if (
+          !/^[a-zA-Z0-9 _.-]{1,32}$/.test(ssid.name) ||
+          used.has(ssid.name) ||
+          !ids.has(ssid.vlan) ||
+          !allowed.includes(ssid.vlan)
+        )
+          throw new Error(`SSID invalide ou VLAN non autorisé : ${ssid.name}`);
+        used.add(ssid.name);
+        lines.push(
+          `- Créer le SSID ${ssid.name}, affecter le VLAN ${ssid.vlan} et définir une authentification adaptée dans le contrôleur.`,
+        );
+      }
+      return {
+        filename: `${device.hostname}.md`,
+        text: lines.join("\n") + "\n",
+      };
+    },
+  };
+}
+export const unifiAdapter = controllerAdapter(
+  "unifi",
+  "Ubiquiti UniFi Network",
+  "UniFi Network",
+  [
+    "Dans Settings > Networks, créer les réseaux VLAN nécessaires.",
+    "Dans Devices, sélectionner le switch puis le port. Régler Native VLAN et Tagged VLAN Management selon les valeurs ci-dessous.",
+  ],
+);
+export const omadaAdapter = controllerAdapter(
+  "omada",
+  "TP-Link Omada",
+  "Omada Controller",
+  [
+    "Créer les réseaux LAN dans les paramètres du site.",
+    "Ouvrir le switch dans Devices et modifier les paramètres de chaque port. Affecter le réseau natif et les réseaux marqués, ou un profil équivalent selon la version.",
+  ],
+);
+
+export const mikrotikAdapter: VendorAdapter = {
+  id: "mikrotik",
+  name: "MikroTik RouterOS 7",
+  deviceKinds: ["router"],
+  createDevice(kind, hostname) {
+    if (kind !== "router")
+      throw new Error("Ce profil prend en charge les routeurs.");
+    return {
+      vendor: "mikrotik",
+      kind,
+      hostname,
+      vlans: [],
+      ports: Array.from({ length: 4 }, (_, i) =>
+        makePort(`ether${i + 1}`, "routed"),
+      ),
+    };
+  },
+  generate(device) {
+    validateDevice(device, "mikrotik", "router");
+    if (device.vlans.length)
+      throw new Error(
+        "Les VLAN routés ne sont pas pris en charge par ce profil.",
+      );
+    const lines = [`/system identity set name=${device.hostname}`];
+    for (const port of device.ports) {
+      if (!/^ether[1-4]$/.test(port.name) || port.mode !== "routed")
+        throw new Error("Interface RouterOS invalide.");
+      lines.push(
+        `/interface ethernet set [find default-name=${port.name}] disabled=${port.enabled ? "no" : "yes"}`,
+      );
+      if (port.address) {
+        ipv4ToNumber(port.address);
+        subnetMask(port.prefix);
+        lines.push(
+          `/ip address add address=${port.address}/${port.prefix} interface=${port.name} disabled=${port.enabled ? "no" : "yes"}`,
+        );
+      }
+    }
+    return {
+      filename: `${device.hostname}.rsc`,
+      text: lines.join("\n") + "\n",
+    };
+  },
+};
+
+export const fortinetAdapter: VendorAdapter = {
+  id: "fortinet",
+  name: "Fortinet FortiOS 7",
+  deviceKinds: ["firewall"],
+  createDevice(kind, hostname) {
+    if (kind !== "firewall")
+      throw new Error("Ce profil prend en charge les FortiGate.");
+    return {
+      vendor: "fortinet",
+      kind,
+      hostname,
+      vlans: [],
+      ports: Array.from({ length: 4 }, (_, i) =>
+        makePort(`port${i + 1}`, "routed"),
+      ),
+    };
+  },
+  generate(device) {
+    validateDevice(device, "fortinet", "firewall");
+    if (device.vlans.length)
+      throw new Error(
+        "Les interfaces VLAN FortiGate ne sont pas prises en charge par ce profil.",
+      );
+    const lines = [
+      "config system global",
+      ` set hostname ${device.hostname}`,
+      "end",
+      "config system interface",
+    ];
+    for (const port of device.ports) {
+      if (!/^port[1-4]$/.test(port.name) || port.mode !== "routed")
+        throw new Error("Interface FortiGate invalide.");
+      lines.push(
+        ` edit ${port.name}`,
+        `  set status ${port.enabled ? "up" : "down"}`,
+      );
+      if (port.address) {
+        ipv4ToNumber(port.address);
+        lines.push(
+          `  set mode static`,
+          `  set ip ${port.address} ${subnetMask(port.prefix)}`,
+        );
+      }
+      lines.push(" next");
+    }
+    return {
+      filename: `${device.hostname}.conf`,
+      text: [...lines, "end", ""].join("\n"),
+    };
+  },
+};
+
+export const otherVendors = [
+  arubaAdapter,
+  juniperAdapter,
+  alcatelAdapter,
+  unifiAdapter,
+  omadaAdapter,
+  mikrotikAdapter,
+  fortinetAdapter,
+];

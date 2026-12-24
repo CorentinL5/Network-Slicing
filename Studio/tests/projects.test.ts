@@ -1,0 +1,136 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  addProject,
+  createHistory,
+  createProjectStore,
+  exportProject,
+  importProject,
+  layoutTopology,
+  loadProjectStore,
+  readTopology,
+  recordHistory,
+  redoHistory,
+  serializeProjectStore,
+  undoHistory,
+  type Topology,
+} from "../src/network/projects.ts";
+
+function topology(): Topology {
+  const port = {
+    name: "eth0",
+    mode: "routed" as const,
+    vlan: 1,
+    allowedVlans: "1",
+    address: "10.0.0.1",
+    prefix: 24,
+    enabled: true,
+  };
+  return {
+    nodes: [
+      {
+        id: "r",
+        type: "device",
+        position: { x: 10, y: 20 },
+        data: {
+          vendor: "cisco",
+          kind: "router",
+          hostname: "R1",
+          vlans: [],
+          ports: [port],
+          routes: [{ network: "192.168.0.0", prefix: 24, nextHop: "10.0.0.2" }],
+        },
+      },
+      {
+        id: "pc",
+        type: "device",
+        position: { x: 30, y: 40 },
+        data: {
+          vendor: "cisco",
+          kind: "pc",
+          hostname: "PC1",
+          vlans: [],
+          ports: [{ ...port, address: "10.0.0.2" }],
+        },
+      },
+    ],
+    edges: [
+      {
+        id: "e",
+        source: "r",
+        sourceHandle: "eth0",
+        target: "pc",
+        targetHandle: "eth0",
+      },
+    ],
+  };
+}
+
+test("project store migrates existing topology and round trips named projects", () => {
+  const original = topology();
+  const store = loadProjectStore(null, JSON.stringify(original), {
+    nodes: [],
+    edges: [],
+  });
+  assert.equal(store.projects[0].topology.nodes[0].data.hostname, "R1");
+  const imported = importProject(exportProject(store.projects[0]));
+  const updated = addProject(store, { ...imported, name: "Copie" });
+  assert.equal(updated.projects.length, 2);
+  assert.notEqual(updated.activeProjectId, store.activeProjectId);
+  assert.deepEqual(
+    loadProjectStore(serializeProjectStore(updated), null, original),
+    updated,
+  );
+  assert.deepEqual(
+    imported.topology.nodes[0].data.routes,
+    original.nodes[0].data.routes,
+  );
+  assert.deepEqual(importProject(JSON.stringify(original)).topology, original);
+});
+
+test("reject malformed links, duplicate ports and invalid versions", () => {
+  const original = topology();
+  assert.throws(() =>
+    readTopology({
+      ...original,
+      edges: [{ ...original.edges[0], targetHandle: "missing" }],
+    }),
+  );
+  assert.throws(() =>
+    readTopology({
+      ...original,
+      edges: [...original.edges, { ...original.edges[0], id: "e2" }],
+    }),
+  );
+  assert.throws(() => importProject('{"version":99,"project":{}}'));
+  const invalid = topology();
+  invalid.nodes[0].data.ports.push({ ...invalid.nodes[0].data.ports[0] });
+  assert.throws(() => readTopology(invalid));
+  assert.deepEqual(
+    loadProjectStore("invalid", "invalid", original).projects[0].topology
+      .nodes[0].data,
+    original.nodes[0].data,
+  );
+});
+
+test("layout preserves links and history supports undo and redo", () => {
+  const original = topology();
+  const laidOut = layoutTopology(original);
+  assert.deepEqual(laidOut.edges, original.edges);
+  assert.notDeepEqual(laidOut.nodes[0].position, original.nodes[0].position);
+  const history = recordHistory(createHistory(original), laidOut);
+  const undone = undoHistory(history);
+  assert.deepEqual(undone.present, original);
+  assert.deepEqual(redoHistory(undone).present, laidOut);
+  assert.equal(recordHistory(undone, { ...original }).future.length, 1);
+  assert.equal(
+    recordHistory(undone, { nodes: [], edges: [] }).future.length,
+    0,
+  );
+});
+
+test("new project starts with the supplied topology", () => {
+  const store = createProjectStore(topology(), "Laboratoire", "lab");
+  assert.equal(store.activeProjectId, "lab");
+  assert.equal(store.projects[0].name, "Laboratoire");
+});

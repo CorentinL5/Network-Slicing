@@ -6,7 +6,7 @@ Bienvenue sur le projet de calcul de découpage de réseau ! Ce dépôt propose 
 
 ## Network Studio
 
-La nouvelle application React et TypeScript permet de dessiner une topologie, de configurer les équipements et de générer les scripts Cisco. Voir [Studio](Studio/README.md) pour le démarrage et l’architecture.
+Network Studio permet de dessiner une topologie, de planifier les sous-réseaux, de simuler la connectivité et de générer les configurations multiconstructeurs. [Ouvrir Network Studio](https://corentinl5.github.io/Network-Slicing/Studio/) · [Documentation](Studio/README.md).
 
 ## Langages Supportés
 

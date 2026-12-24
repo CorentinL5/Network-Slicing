@@ -540,3 +540,275 @@ th {
   --xy-background-color: #f6f9fc;
   color-scheme: light;
 }
+.project-controls,
+.canvas-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.project-controls select {
+  width: 160px;
+}
+.project-heading input {
+  border: 0;
+  font-size: 17px;
+  font-weight: 650;
+  padding: 0;
+  background: transparent;
+}
+.canvas-tools {
+  padding: 9px 14px;
+  background: #fff;
+  border-bottom: 1px solid #e4e9ef;
+}
+.canvas-tools .generate {
+  margin-left: auto;
+}
+.canvas-tools button {
+  padding: 8px;
+  font-size: 12px;
+}
+.catalog-filter {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+}
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #74869b;
+}
+.search-box input {
+  flex: 1;
+}
+.device-node {
+  min-width: 180px;
+}
+.device-title small {
+  max-width: 155px;
+  white-space: normal;
+}
+.device-icon.firewall {
+  background: #ffeadf;
+  color: #b24c2c;
+}
+.device-icon.ap {
+  background: #ece7fb;
+  color: #6b51ae;
+}
+.settings-card {
+  display: grid;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid #dfe6ef;
+  border-radius: 7px;
+  background: #f8fafc;
+  margin: 8px 0;
+}
+.card-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+.field-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  gap: 6px;
+}
+.inspector details {
+  border: 1px solid #e0e6ee;
+  border-radius: 7px;
+  padding: 9px;
+  background: #fff;
+}
+.inspector details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.inspector details summary {
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  color: #365371;
+}
+.inspector details[open] summary {
+  margin-bottom: 8px;
+}
+.inspector details label {
+  margin-bottom: 8px;
+}
+.script-editor {
+  height: min(48dvh, 420px);
+  width: 100%;
+  margin: 12px 0;
+  resize: vertical;
+  display: block;
+  font:
+    13px/1.55 ui-monospace,
+    Consolas,
+    monospace;
+  background: #172a40;
+  color: #d4e5f7;
+  border: 0;
+  border-radius: 8px;
+  padding: 16px;
+  box-sizing: border-box;
+}
+.simulation-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 10px;
+}
+.section-title {
+  font-size: 15px;
+  margin-top: 20px;
+  margin-bottom: 8px;
+}
+.diagnostics {
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.diagnostics .error {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.diagnostics .warning {
+  color: #945c12;
+}
+.success-result {
+  background: #ebf8f1;
+  border: 1px solid #b9e8d0;
+  color: #176b46;
+  padding: 12px;
+  border-radius: 7px;
+  margin-top: 12px;
+  line-height: 1.6;
+}
+.issue-count {
+  background: #fff1d7;
+  color: #945c12;
+  border-radius: 10px;
+  padding: 1px 5px;
+}
+.canvas-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: #7890a8;
+  text-align: center;
+  pointer-events: none;
+}
+.canvas-error {
+  white-space: pre-line;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+.canvas .flow {
+  position: relative;
+}
+.catalog-item small {
+  font-size: 10px;
+}
+.topbar input[hidden] {
+  display: none;
+}
+.modal-actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.catalog-filter label {
+  font-size: 12px;
+}
+.project-controls button {
+  font-size: 12px;
+}
+.project-heading {
+  min-width: 0;
+}
+.modal .muted {
+  line-height: 1.5;
+}
+.settings-card .field-pair label {
+  margin-bottom: 0;
+}
+@media (max-width: 700px) {
+  .project-controls {
+    width: 100%;
+    gap: 5px;
+  }
+  .project-controls select {
+    flex: 1;
+    min-width: 90px;
+  }
+  .project-controls button {
+    padding: 8px;
+    font-size: 11px;
+  }
+  .catalog-filter {
+    display: flex;
+    gap: 8px;
+    padding: 9px;
+  }
+  .catalog-filter > label {
+    flex: 1;
+  }
+  .search-box {
+    flex: 1;
+  }
+  .canvas-tools {
+    padding: 7px;
+    gap: 4px;
+  }
+  .canvas-tools button {
+    padding: 6px;
+    font-size: 10px;
+  }
+  .canvas-tools .generate {
+    margin-left: 0;
+  }
+  .canvas-tools .secondary span {
+    font-size: 10px;
+  }
+  .canvas {
+    height: 60dvh;
+  }
+  .simulation-form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .simulation-form button {
+    grid-column: 1/-1;
+  }
+  .project-heading input {
+    font-size: 14px;
+  }
+  .device-title small {
+    font-size: 10px;
+  }
+  .catalog-list {
+    padding-top: 0;
+  }
+  .inspector-content {
+    padding: 14px;
+  }
+  .studio footer {
+    font-size: 10px;
+  }
+  .canvas-tools .issue-count {
+    display: none;
+  }
+}

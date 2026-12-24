@@ -1,0 +1,187 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ciscoAdapter } from "../src/vendors/cisco.ts";
+import {
+  diagnose,
+  listDhcpLeases,
+  simulatePing,
+} from "../src/network/simulation.ts";
+import type { NetworkNode, Topology } from "../src/network/projects.ts";
+import type { DeviceKind } from "../src/network/model.ts";
+
+function node(id: string, kind: DeviceKind): NetworkNode {
+  return {
+    id,
+    type: "device",
+    position: { x: 0, y: 0 },
+    data: ciscoAdapter.createDevice(kind, id),
+  };
+}
+function link(a: NetworkNode, ai: number, b: NetworkNode, bi: number) {
+  a.data.ports[ai].enabled = true;
+  b.data.ports[bi].enabled = true;
+  return {
+    id: `${a.id}-${ai}-${b.id}-${bi}`,
+    source: a.id,
+    sourceHandle: a.data.ports[ai].name,
+    target: b.id,
+    targetHandle: b.data.ports[bi].name,
+  };
+}
+function pc(id: string, address: string, gateway: string) {
+  const result = node(id, "pc");
+  Object.assign(result.data.ports[0], { address, gateway, prefix: 24 });
+  return result;
+}
+function interVlan(): Topology {
+  const r = node("R1", "router"),
+    sw = node("SW1", "switch"),
+    a = pc("PC1", "192.168.10.2", "192.168.10.1"),
+    b = pc("PC2", "192.168.20.2", "192.168.20.1");
+  sw.data.vlans = [
+    { id: 10, name: "USERS" },
+    { id: 20, name: "LAB" },
+  ];
+  Object.assign(sw.data.ports[0], { mode: "trunk", allowedVlans: "10,20" });
+  sw.data.ports[1].vlan = 10;
+  sw.data.ports[2].vlan = 20;
+  r.data.ports[0].subinterfaces = [
+    { vlan: 10, address: "192.168.10.1", prefix: 24, enabled: true },
+    { vlan: 20, address: "192.168.20.1", prefix: 24, enabled: true },
+  ];
+  return {
+    nodes: [r, sw, a, b],
+    edges: [link(r, 0, sw, 0), link(sw, 1, a, 0), link(sw, 2, b, 0)],
+  };
+}
+test("802.1Q inter-VLAN ping succeeds and fails when the trunk blocks a VLAN", () => {
+  const topology = interVlan();
+  const r = simulatePing(topology, "PC1", "PC2");
+  assert.equal(r.reachable, true);
+  assert.deepEqual(r.path, ["PC1", "SW1", "R1", "SW1", "PC2"]);
+  topology.nodes[1].data.ports[0].allowedVlans = "10";
+  assert.equal(simulatePing(topology, "PC1", "PC2").reachable, false);
+});
+test("DHCP assigns unused address and gateway over a VLAN trunk", () => {
+  const topology = interVlan(),
+    router = topology.nodes[0].data,
+    client = topology.nodes[2].data.ports[0];
+  router.dhcpPools = [
+    {
+      name: "USERS",
+      address: "192.168.10.0",
+      prefix: 24,
+      gateway: "192.168.10.1",
+      first: "192.168.10.10",
+      last: "192.168.10.20",
+      dns: "1.1.1.1",
+    },
+  ];
+  client.dhcp = true;
+  client.address = "";
+  client.gateway = "";
+  assert.deepEqual(listDhcpLeases(topology), [
+    {
+      hostname: "PC1",
+      address: "192.168.10.10",
+      prefix: 24,
+      gateway: "192.168.10.1",
+    },
+  ]);
+  assert.equal(simulatePing(topology, "PC1", "PC2").reachable, true);
+  const script = ciscoAdapter.generate(router).text;
+  assert.match(script, /encapsulation dot1Q 10/);
+  assert.match(
+    script,
+    /ip dhcp excluded-address 192\.168\.10\.1 192\.168\.10\.9/,
+  );
+  assert.match(script, /ip dhcp pool USERS/);
+  assert.match(script, /default-router 192\.168\.10\.1/);
+});
+function routed() {
+  const r1 = node("R1", "router"),
+    r2 = node("R2", "router"),
+    a = pc("PC1", "192.168.10.2", "192.168.10.1"),
+    b = pc("PC2", "192.168.20.2", "192.168.20.1");
+  Object.assign(r1.data.ports[0], { address: "192.168.10.1" });
+  Object.assign(r2.data.ports[0], { address: "192.168.20.1" });
+  Object.assign(r1.data.ports[1], { address: "10.0.0.1", prefix: 30 });
+  Object.assign(r2.data.ports[1], { address: "10.0.0.2", prefix: 30 });
+  return {
+    nodes: [r1, r2, a, b],
+    edges: [link(r1, 0, a, 0), link(r2, 0, b, 0), link(r1, 1, r2, 1)],
+  };
+}
+test("static routing requires a return route and inbound ACL denies ICMP", () => {
+  const topology = routed(),
+    a = topology.nodes[0].data,
+    b = topology.nodes[1].data;
+  a.routes = [{ network: "192.168.20.0", prefix: 24, nextHop: "10.0.0.2" }];
+  assert.equal(simulatePing(topology, "PC1", "PC2").reachable, false);
+  b.routes = [{ network: "192.168.10.0", prefix: 24, nextHop: "10.0.0.1" }];
+  assert.equal(simulatePing(topology, "PC1", "PC2").reachable, true);
+  b.acls = [
+    {
+      name: "FILTER",
+      rules: [
+        {
+          action: "deny",
+          protocol: "icmp",
+          source: { address: "0.0.0.0", prefix: 0 },
+          destination: { address: "0.0.0.0", prefix: 0 },
+        },
+      ],
+    },
+  ];
+  b.ports[1].aclIn = "FILTER";
+  assert.match(simulatePing(topology, "PC1", "PC2").message, /ACL/);
+  assert.match(ciscoAdapter.generate(b).text, /ip access-group FILTER in/);
+});
+test("single-area OSPF finds a logical path between routed networks", () => {
+  const topology = routed();
+  for (const [i, n] of topology.nodes.slice(0, 2).entries()) {
+    n.data.ospf = {
+      process: 1,
+      routerId: `${i + 1}.${i + 1}.${i + 1}.${i + 1}`,
+    };
+    n.data.ports[0].ospfArea = 0;
+    n.data.ports[1].ospfArea = 0;
+  }
+  assert.equal(simulatePing(topology, "PC1", "PC2").reachable, true);
+  assert.match(
+    ciscoAdapter.generate(topology.nodes[0].data).text,
+    /ip ospf 1 area 0/,
+  );
+});
+test("duplicate IP and invalid DHCP geometry are rejected", () => {
+  const topology = interVlan();
+  topology.nodes[3].data.ports[0].address = "192.168.10.2";
+  assert.ok(diagnose(topology).some((i) => i.severity === "error"));
+  assert.equal(simulatePing(topology, "PC1", "PC2").reachable, false);
+});
+test("Cisco switch emits STP/LACP and router emits IPv6 and NAT configuration", () => {
+  const sw = node("SW1", "switch").data;
+  sw.stp = "rapid-pvst";
+  sw.bundles = [{ id: 1, ports: sw.ports.slice(0, 2).map((p) => p.name) }];
+  sw.ports.slice(0, 2).forEach((p) => (p.enabled = true));
+  const switchScript = ciscoAdapter.generate(sw).text;
+  assert.match(switchScript, /spanning-tree mode rapid-pvst/);
+  assert.match(switchScript, /interface Port-channel1/);
+  assert.match(switchScript, /channel-group 1 mode active/);
+  const router = routed().nodes[0].data;
+  router.ports[0].natRole = "inside";
+  router.ports[1].natRole = "outside";
+  router.ports[0].ipv6 = "2001:db8::1/64";
+  router.nat = {
+    network: "192.168.10.0",
+    prefix: 24,
+    outside: router.ports[1].name,
+  };
+  const script = ciscoAdapter.generate(router).text;
+  assert.match(script, /ipv6 unicast-routing/);
+  assert.match(script, /ipv6 address 2001:db8::1\/64/);
+  assert.match(
+    script,
+    /ip nat inside source list NS_NAT interface GigabitEthernet0\/0\/1 overload/,
+  );
+});

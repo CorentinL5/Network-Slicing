@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState, useRef, useEffect, type DragEvent } from "react";
 import {
   addEdge,
   Background,
@@ -8,28 +8,39 @@ import {
   MiniMap,
   Position,
   ReactFlow,
-  useEdgesState,
-  useNodesState,
   type Connection,
   type Edge,
-  type Node,
+  type EdgeChangeset,
+  type NodeChangeset,
   type NodeProps,
+  type ReactFlowInstance,
 } from "@xyflow/react";
 import {
+  Activity,
   Cable,
-  Check,
   ChevronRight,
   Code2,
   Download,
+  FolderPlus,
   Layers,
   Monitor,
   Network,
   Plus,
   Router,
   Server,
-  Trash2,
+  Shield,
+  Wifi,
   X,
+  Upload,
+  Undo2,
+  Redo2,
+  LayoutGrid,
+  Search,
 } from "lucide-react";
+import {
+  createConfigurationArchive,
+  generateConfigurations,
+} from "./network/configurations";
 import "@xyflow/react/dist/style.css";
 import "./App.css";
 import {
@@ -37,18 +48,44 @@ import {
   type Configuration,
   type Device,
   type DeviceKind,
-  type Port,
 } from "./network/model";
+import {
+  diagnose,
+  listDhcpLeases,
+  simulatePing,
+  type SimulationResult,
+} from "./network/simulation";
+
+import {
+  type Topology,
+  type NetworkNode,
+  type Project,
+  type ProjectStore,
+  type PlannedSubnet,
+  addProject,
+  createHistory,
+  loadProjectStore,
+  serializeProjectStore,
+  exportProject,
+  importProject,
+  layoutTopology,
+  snapshotTopology,
+  recordHistory,
+  undoHistory,
+  redoHistory,
+} from "./network/projects";
+import { DeviceSettings } from "./components/DeviceSettings";
 import { vendors } from "./vendors";
 
-type NetworkNode = Node<Device, "device">;
-type Topology = { nodes: NetworkNode[]; edges: Edge[] };
-const storageKey = "network-slicing-studio-v1";
 const kinds = {
-  switch: { name: "Switch L2", icon: Server },
-  router: { name: "Routeur", icon: Router },
-  pc: { name: "Poste client", icon: Monitor },
+  switch: { name: "Switch L2", icon: Server, prefix: "SW" },
+  router: { name: "Routeur", icon: Router, prefix: "R" },
+  pc: { name: "Poste client", icon: Monitor, prefix: "PC" },
+  firewall: { name: "Pare-feu", icon: Shield, prefix: "FW" },
+  ap: { name: "Point d’accès", icon: Wifi, prefix: "AP" },
 };
+const storeKey = "network-slicing-studio-v2";
+const vlanColor = (id: number) => `hsl(${(id * 137.508) % 360} 58% 45%)`;
 const makeNode = (
   id: string,
   kind: DeviceKind,
@@ -56,38 +93,33 @@ const makeNode = (
   x: number,
   y: number,
   vendor = "cisco",
+  profile?: string,
 ): NetworkNode => ({
   id,
   type: "device",
   position: { x, y },
-  data: vendors[vendor].createDevice(kind, hostname),
+  data: vendors[vendor].createDevice(kind, hostname, profile),
 });
-function initialTopology(): Topology {
-  try {
-    const saved = localStorage.getItem(storageKey);
-    if (saved) return JSON.parse(saved) as Topology;
-  } catch {
-    /* Start with the example if saved data is unreadable. */
-  }
-  const router = makeNode("router-1", "router", "R1", 0, 100);
-  const sw = makeNode("switch-1", "switch", "SW1", 250, 100);
-  const pc = makeNode("pc-1", "pc", "PC1", 500, 100);
-  router.data.ports[0].address = "192.168.10.1";
-  router.data.ports[0].enabled = true;
+function example(): Topology {
+  const r = makeNode("router-1", "router", "R1", 0, 100),
+    sw = makeNode("switch-1", "switch", "SW1", 250, 100),
+    pc = makeNode("pc-1", "pc", "PC1", 500, 100);
+  Object.assign(r.data.ports[0], { address: "192.168.10.1", enabled: true });
   sw.data.vlans = [{ id: 10, name: "USERS" }];
-  for (const p of sw.data.ports.slice(0, 2)) {
-    p.vlan = 10;
-    p.enabled = true;
-  }
-  pc.data.ports[0].address = "192.168.10.2";
-  pc.data.ports[0].enabled = true;
+  for (const p of sw.data.ports.slice(0, 2))
+    Object.assign(p, { vlan: 10, enabled: true });
+  Object.assign(pc.data.ports[0], {
+    address: "192.168.10.2",
+    gateway: "192.168.10.1",
+    enabled: true,
+  });
   return {
-    nodes: [router, sw, pc],
+    nodes: [r, sw, pc],
     edges: [
       {
         id: "link-1",
-        source: router.id,
-        sourceHandle: router.data.ports[0].name,
+        source: r.id,
+        sourceHandle: r.data.ports[0].name,
         target: sw.id,
         targetHandle: sw.data.ports[0].name,
       },
@@ -101,32 +133,59 @@ function initialTopology(): Topology {
     ],
   };
 }
+function initialStore() {
+  try {
+    return loadProjectStore(
+      localStorage.getItem(storeKey),
+      localStorage.getItem("network-slicing-studio-v1"),
+      example(),
+    );
+  } catch {
+    return loadProjectStore(null, null, example());
+  }
+}
 function DeviceNode({ data, selected }: NodeProps<NetworkNode>) {
   const Icon = kinds[data.kind].icon;
   return (
-    <div className={`device-node ${selected ? "selected" : ""}`}>
+    <div
+      className={`device-node ${selected ? "selected" : ""}`}
+      style={{ minWidth: Math.max(180, data.ports.length * 18) }}
+    >
       <div className="device-title">
         <span className={`device-icon ${data.kind}`}>
           <Icon size={22} />
         </span>
         <div>
           <strong>{data.hostname}</strong>
-          <small>{kinds[data.kind].name}</small>
+          <small>
+            {kinds[data.kind].name} ·{" "}
+            {data.model ?? vendors[data.vendor]?.name ?? data.vendor}
+          </small>
         </div>
       </div>
       <div className="ports">
-        {data.ports.map((p, index) => (
-          <div className="port-slot" key={p.name} title={p.name}>
+        {data.ports.map((p, i) => (
+          <div
+            className="port-slot"
+            key={p.name}
+            title={`${p.name} · ${p.mode === "access" ? `VLAN ${p.vlan}` : p.mode === "trunk" ? `Trunk ${p.allowedVlans}` : p.address || "Routé"}`}
+          >
             <Handle
               type="source"
               id={p.name}
               position={Position.Bottom}
               style={{
-                left: `${((index + 0.5) * 100) / data.ports.length}%`,
-                background: p.enabled ? "#229568" : "#9a9fa8",
+                left: `${((i + 0.5) * 100) / data.ports.length}%`,
+                background: !p.enabled
+                  ? "#9a9fa8"
+                  : p.mode === "access"
+                    ? vlanColor(p.vlan)
+                    : p.mode === "trunk"
+                      ? "#8056b3"
+                      : "#229568",
               }}
             />
-            <span>{index + 1}</span>
+            <span>{i + 1}</span>
           </div>
         ))}
       </div>
@@ -134,166 +193,90 @@ function DeviceNode({ data, selected }: NodeProps<NetworkNode>) {
   );
 }
 const nodeTypes = { device: DeviceNode };
-function download(filename: string, contents: string) {
-  const url = URL.createObjectURL(
-    new Blob([contents], { type: "text/plain;charset=utf-8" }),
+function download(filename: string, contents: string | Uint8Array) {
+  const blob = new Blob(
+    [
+      typeof contents === "string"
+        ? contents
+        : Uint8Array.from(contents).buffer,
+    ],
+    {
+      type: filename.endsWith(".zip")
+        ? "application/zip"
+        : "text/plain;charset=utf-8",
+    },
   );
-  const link = document.createElement("a");
+  const url = URL.createObjectURL(blob),
+    link = document.createElement("a");
   link.href = url;
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function App() {
-  const [initial] = useState(initialTopology);
-  const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [portIndex, setPortIndex] = useState(0);
-  const [dialog, setDialog] = useState<"scripts" | "vlsm" | null>(null);
-  const [configs, setConfigs] = useState<Configuration[]>([]);
-  const [configIndex, setConfigIndex] = useState(0);
-  const [error, setError] = useState("");
-  const [copyStatus, setCopyStatus] = useState(false);
-  const [address, setAddress] = useState("192.168.1.0");
-  const [prefix, setPrefix] = useState(24);
-  const [groups, setGroups] = useState("100, 50, 20");
-  const [subnets, setSubnets] = useState<ReturnType<typeof allocateSubnets>>(
-    [],
-  );
-  const selected = nodes.find((node) => node.id === selectedId);
-  const selectedPort = selected?.data.ports[portIndex];
-  useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify({ nodes, edges }));
-    } catch {
-      /* unavailable storage */
-    }
-  }, [nodes, edges]);
-  function selectNode(node: NetworkNode) {
-    setSelectedId(node.id);
-    setPortIndex(0);
-    setError("");
-  }
-  function updateDevice(patch: Partial<Device>) {
-    setNodes((current) =>
-      current.map((node) =>
-        node.id === selectedId
-          ? { ...node, data: { ...node.data, ...patch } }
-          : node,
-      ),
-    );
-  }
-  function updatePort(patch: Partial<Port>) {
-    if (selected)
-      updateDevice({
-        ports: selected.data.ports.map((port, index) =>
-          index === portIndex ? { ...port, ...patch } : port,
-        ),
-      });
-  }
-  function addDevice(kind: DeviceKind, vendor: string) {
-    const namePrefix = { switch: "SW", router: "R", pc: "PC" }[kind];
-    let index = 1;
-    while (nodes.some((node) => node.data.hostname === `${namePrefix}${index}`))
-      index++;
-    const node = makeNode(
-      crypto.randomUUID(),
-      kind,
-      `${namePrefix}${index}`,
-      80 + (nodes.length % 3) * 190,
-      80 + Math.floor(nodes.length / 3) * 140,
-      vendor,
-    );
-    setNodes((current) => [...current, node]);
-    selectNode(node);
-  }
-  function validConnection(connection: Connection | Edge) {
-    if (
-      connection.source === connection.target ||
-      !connection.sourceHandle ||
-      !connection.targetHandle
-    )
-      return false;
-    const occupied = (node: string, handle: string) =>
-      edges.some(
-        (edge) =>
-          (edge.source === node && edge.sourceHandle === handle) ||
-          (edge.target === node && edge.targetHandle === handle),
+function safeName(name: string) {
+  return name.replace(/[^a-zA-Z0-9._-]/g, "-") || "network-project";
+}
+function ensureVendors(project: Project) {
+  for (const node of project.topology.nodes) {
+    if (!vendors[node.data.vendor]?.deviceKinds.includes(node.data.kind))
+      throw new Error(
+        `Profil inconnu : ${node.data.vendor}/${node.data.kind}.`,
       );
-    return (
-      !occupied(connection.source, connection.sourceHandle) &&
-      !occupied(connection.target, connection.targetHandle)
-    );
   }
-  function connect(connection: Connection) {
-    if (!validConnection(connection)) return;
-    setEdges((current) => addEdge(connection, current));
-    setNodes((current) =>
-      current.map((node) => {
-        const handle =
-          node.id === connection.source
-            ? connection.sourceHandle
-            : node.id === connection.target
-              ? connection.targetHandle
-              : null;
-        if (!handle) return node;
-        return {
-          ...node,
-          data: {
-            ...node.data,
-            ports: node.data.ports.map((port) =>
-              port.name === handle ? { ...port, enabled: true } : port,
-            ),
-          },
-        };
+}
+function App() {
+  const [store, setStore] = useState<ProjectStore>(initialStore),
+    [error, setError] = useState(""),
+    [storageError, setStorageError] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const active =
+    store.projects.find((p) => p.id === store.activeProjectId) ??
+    store.projects[0];
+  useEffect(() => {
+    let failed = false;
+    try {
+      localStorage.setItem(storeKey, serializeProjectStore(store));
+    } catch {
+      failed = true;
+    }
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setStorageError(failed);
+    });
+    return () => {
+      active = false;
+    };
+  }, [store]);
+  function updateProject(id: string, patch: Partial<Project>) {
+    setStore((current) => ({
+      ...current,
+      projects: current.projects.map((p) =>
+        p.id === id ? { ...p, ...patch } : p,
+      ),
+    }));
+  }
+  function newProject() {
+    setStore((current) =>
+      addProject(current, {
+        id: crypto.randomUUID(),
+        name: `Projet ${current.projects.length + 1}`,
+        topology: { nodes: [], edges: [] },
       }),
     );
   }
-  function removeDevice() {
-    setNodes((current) => current.filter((node) => node.id !== selectedId));
-    setEdges((current) =>
-      current.filter(
-        (edge) => edge.source !== selectedId && edge.target !== selectedId,
-      ),
-    );
-    setSelectedId(null);
-  }
-  function generate() {
+  async function importFile(file?: File) {
+    if (!file) return;
     try {
-      const devices = nodes.filter((node) => node.data.kind !== "pc");
-      if (!devices.length) throw new Error("Ajoutez un routeur ou un switch.");
-      if (
-        new Set(devices.map((node) => node.data.hostname.toLowerCase()))
-          .size !== devices.length
-      )
-        throw new Error("Les noms des équipements doivent être uniques.");
-      setConfigs(
-        devices.map((node) => vendors[node.data.vendor].generate(node.data)),
-      );
-      setConfigIndex(0);
-      setCopyStatus(false);
+      if (file.size > 5 * 1024 * 1024)
+        throw new Error("Fichier JSON trop volumineux.");
+      const project = importProject(await file.text());
+      ensureVendors(project);
+      setStore((current) => addProject(current, project));
       setError("");
-      setDialog("scripts");
     } catch (e) {
       setError((e as Error).message);
-    }
-  }
-  function calculate() {
-    setError("");
-    setSubnets([]);
-    try {
-      setSubnets(
-        allocateSubnets(
-          address,
-          prefix,
-          groups
-            .split(",")
-            .map((value) => (value.trim() ? Number(value) : NaN)),
-        ),
-      );
-    } catch (e) {
-      setError((e as Error).message);
+    } finally {
+      if (inputRef.current) inputRef.current.value = "";
     }
   }
   return (
@@ -308,113 +291,609 @@ function App() {
             <small>Network-Slicing</small>
           </div>
         </div>
-        <div className="top-actions">
-          <button
-            className="secondary"
-            onClick={() => {
+        <div className="project-controls">
+          <label className="sr-only" htmlFor="projects">
+            Projet actif
+          </label>
+          <select
+            id="projects"
+            value={active.id}
+            onChange={(e) => {
+              setStore((current) => ({
+                ...current,
+                activeProjectId: e.target.value,
+              }));
               setError("");
-              setDialog("vlsm");
             }}
           >
-            <Layers size={17} /> <span>VLSM</span>
+            {store.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <button
+            className="secondary"
+            onClick={newProject}
+            title="Nouveau projet"
+          >
+            <FolderPlus size={17} />
+            <span>Nouveau</span>
           </button>
           <button
             className="secondary"
+            onClick={() => inputRef.current?.click()}
+          >
+            <Upload size={17} />
+            <span>Importer</span>
+          </button>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => void importFile(e.target.files?.[0])}
+          />
+          <button
+            className="secondary"
             onClick={() =>
-              download(
-                "topologie.json",
-                JSON.stringify({ nodes, edges }, null, 2),
-              )
+              download(`${safeName(active.name)}.json`, exportProject(active))
             }
           >
             <Download size={17} />
             <span>Exporter</span>
           </button>
-          <button className="primary" onClick={generate}>
-            <Code2 size={18} />
-            <span>Générer les scripts</span>
-          </button>
         </div>
       </header>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+          <button className="icon-button" onClick={() => setError("")}>
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      <Workspace
+        key={active.id}
+        project={active}
+        saved={!storageError}
+        onSave={(topology) => updateProject(active.id, { topology })}
+        onRename={(name) => updateProject(active.id, { name })}
+      />
+      <footer>
+        <span>
+          <span className="green-dot" />{" "}
+          {storageError
+            ? "Stockage indisponible — exportez votre projet"
+            : "Studio local"}
+        </span>
+        <span>IPv4 / IPv6 · Multiconstructeur</span>
+      </footer>
+    </div>
+  );
+}
+function Workspace({
+  project,
+  saved,
+  onSave,
+  onRename,
+}: {
+  project: Project;
+  saved: boolean;
+  onSave: (topology: Topology) => void;
+  onRename: (name: string) => void;
+}) {
+  const [topology, setTopology] = useState(project.topology),
+    ref = useRef(project.topology),
+    [history, setHistory] = useState(() =>
+      createHistory(snapshotTopology(project.topology)),
+    ),
+    historyRef = useRef(history);
+  const [selectedId, setSelectedId] = useState<string | null>(null),
+    [vendorFilter, setVendorFilter] = useState("cisco"),
+    [search, setSearch] = useState(""),
+    [dialog, setDialog] = useState<"scripts" | "plan" | "simulation" | null>(
+      null,
+    ),
+    [configs, setConfigs] = useState<Configuration[]>([]),
+    [configIndex, setConfigIndex] = useState(0),
+    [error, setError] = useState(""),
+    [copied, setCopied] = useState(false);
+  const [base, setBase] = useState("192.168.1.0"),
+    [prefix, setPrefix] = useState(24),
+    [groups, setGroups] = useState("USERS:100, VOICE:50, IOT:20"),
+    [plan, setPlan] = useState<PlannedSubnet[]>(project.topology.plan ?? []);
+  const [source, setSource] = useState(""),
+    [target, setTarget] = useState(""),
+    [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  const instance = useRef<ReactFlowInstance<NetworkNode, Edge> | null>(null);
+  const selected = topology.nodes.find((n) => n.id === selectedId);
+  const { nodes, edges } = topology;
+  function render(next: Topology) {
+    ref.current = next;
+    setTopology(next);
+  }
+  function save(next: Topology) {
+    const clean = snapshotTopology(next),
+      updated = recordHistory(historyRef.current, clean);
+    historyRef.current = updated;
+    setHistory(updated);
+    render(next);
+    onSave(clean);
+    setSimulation(null);
+  }
+  function restore(direction: "undo" | "redo") {
+    const updated =
+      direction === "undo"
+        ? undoHistory(historyRef.current)
+        : redoHistory(historyRef.current);
+    historyRef.current = updated;
+    setHistory(updated);
+    render(updated.present);
+    onSave(updated.present);
+    setSelectedId(null);
+    setPlan(updated.present.plan ?? []);
+    setSimulation(null);
+  }
+  function onNodesChange(changes: NodeChangeset<NetworkNode>) {
+    const current = ref.current,
+      nodes = changes.applyTo(current.nodes),
+      ids = new Set(nodes.map((n) => n.id)),
+      next = {
+        ...current,
+        nodes,
+        edges: current.edges.filter(
+          (e) => ids.has(e.source) && ids.has(e.target),
+        ),
+      };
+    if (
+      changes
+        .toArray()
+        .some(
+          (c) =>
+            c.type === "remove" ||
+            c.type === "add" ||
+            (c.type === "position" && c.dragging !== true),
+        )
+    )
+      save(next);
+    else render(next);
+  }
+  function onEdgesChange(changes: EdgeChangeset<Edge>) {
+    const next = { ...ref.current, edges: changes.applyTo(ref.current.edges) };
+    if (changes.toArray().some((c) => c.type === "remove" || c.type === "add"))
+      save(next);
+    else render(next);
+  }
+  function addDevice(
+    kind: DeviceKind,
+    vendor: string,
+    position?: { x: number; y: number },
+    profile?: string,
+  ) {
+    const current = ref.current;
+    let index = 1;
+    while (
+      current.nodes.some(
+        (n) => n.data.hostname === `${kinds[kind].prefix}${index}`,
+      )
+    )
+      index++;
+    const pos = position ??
+      instance.current?.screenToFlowPosition({
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2,
+      }) ?? { x: 80, y: 100 };
+    const node = makeNode(
+      crypto.randomUUID(),
+      kind,
+      `${kinds[kind].prefix}${index}`,
+      pos.x + (position ? 0 : index * 15),
+      pos.y + (position ? 0 : index * 15),
+      vendor,
+      profile,
+    );
+    save({ ...current, nodes: [...current.nodes, node] });
+    setSelectedId(node.id);
+    setError("");
+  }
+  function drop(event: DragEvent) {
+    event.preventDefault();
+    try {
+      const { kind, vendor, profile } = JSON.parse(
+        event.dataTransfer.getData("application/network-device"),
+      ) as { kind: DeviceKind; vendor: string; profile?: string };
+      if (vendors[vendor]?.deviceKinds.includes(kind))
+        addDevice(
+          kind,
+          vendor,
+          instance.current?.screenToFlowPosition({
+            x: event.clientX,
+            y: event.clientY,
+          }),
+          profile,
+        );
+    } catch {
+      /* unrelated drag */
+    }
+  }
+  function validConnection(c: Connection | Edge) {
+    if (c.source === c.target || !c.sourceHandle || !c.targetHandle)
+      return false;
+    const occupied = (id: string, port: string) =>
+      ref.current.edges.some(
+        (e) =>
+          (e.source === id && e.sourceHandle === port) ||
+          (e.target === id && e.targetHandle === port),
+      );
+    return (
+      !occupied(c.source, c.sourceHandle) && !occupied(c.target, c.targetHandle)
+    );
+  }
+  function connect(c: Connection) {
+    if (!validConnection(c)) return;
+    const current = ref.current;
+    save({
+      ...current,
+      edges: addEdge(c, current.edges),
+      nodes: current.nodes.map((node) => {
+        const handle =
+          node.id === c.source
+            ? c.sourceHandle
+            : node.id === c.target
+              ? c.targetHandle
+              : null;
+        return handle
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                ports: node.data.ports.map((p) =>
+                  p.name === handle ? { ...p, enabled: true } : p,
+                ),
+              },
+            }
+          : node;
+      }),
+    });
+  }
+  function updateDevice(patch: Partial<Device>) {
+    const current = ref.current;
+    save({
+      ...current,
+      nodes: current.nodes.map((node) =>
+        node.id === selectedId
+          ? { ...node, data: { ...node.data, ...patch } }
+          : node,
+      ),
+    });
+  }
+  function removeDevice() {
+    const current = ref.current;
+    save({
+      ...current,
+      nodes: current.nodes.filter((n) => n.id !== selectedId),
+      edges: current.edges.filter(
+        (e) => e.source !== selectedId && e.target !== selectedId,
+      ),
+    });
+    setSelectedId(null);
+  }
+  function open(which: typeof dialog) {
+    setDialog(which);
+    setError("");
+    setSimulation(null);
+  }
+  function generate() {
+    try {
+      const result = generateConfigurations(ref.current);
+      setConfigs(result);
+      setConfigIndex(0);
+      setCopied(false);
+      open("scripts");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function zip() {
+    try {
+      download(
+        `${safeName(project.name)}-configurations.zip`,
+        createConfigurationArchive(configs, {
+          ...project,
+          topology: ref.current,
+        }),
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  function calculate() {
+    try {
+      const entries = groups.split(",").map((item, i) => {
+        const [name, size] = item.trim().split(":");
+        return size === undefined
+          ? { name: `Groupe ${i + 1}`, hosts: Number(name) }
+          : { name: name.trim(), hosts: Number(size.trim()) };
+      });
+      if (
+        entries.some((e) => !e.name) ||
+        new Set(entries.map((e) => e.name.toLowerCase())).size !==
+          entries.length
+      )
+        throw new Error("Les noms des groupes doivent être uniques.");
+      entries.sort((a, b) => b.hosts - a.hosts);
+      setPlan(
+        allocateSubnets(
+          base,
+          prefix,
+          entries.map((e) => e.hosts),
+        ).map((s, i) => ({ ...s, name: entries[i].name })),
+      );
+      setError("");
+    } catch (e) {
+      setPlan([]);
+      setError((e as Error).message);
+    }
+  }
+  function applyPlan() {
+    save({ ...ref.current, plan });
+    setDialog(null);
+  }
+  const issues = diagnose(topology),
+    visibleVendors = Object.values(vendors).filter(
+      (v) => vendorFilter === "all" || v.id === vendorFilter,
+    ),
+    endpoints = nodes.filter((n) => !["switch", "ap"].includes(n.data.kind));
+  const coloredEdges = edges.map((edge) => {
+    const a = nodes
+        .find((n) => n.id === edge.source)
+        ?.data.ports.find((p) => p.name === edge.sourceHandle),
+      b = nodes
+        .find((n) => n.id === edge.target)
+        ?.data.ports.find((p) => p.name === edge.targetHandle);
+    const effective =
+      a?.mode === "access" ? a : b?.mode === "access" ? b : undefined;
+    const active =
+      !!simulation?.reachable &&
+      simulation.path.some(
+        (id, i) =>
+          i > 0 &&
+          ((id === edge.source && simulation.path[i - 1] === edge.target) ||
+            (id === edge.target && simulation.path[i - 1] === edge.source)),
+      );
+    return {
+      ...edge,
+      label: effective
+        ? `VLAN ${effective.vlan}`
+        : a?.mode === "trunk" || b?.mode === "trunk"
+          ? "Trunk"
+          : undefined,
+      animated: active,
+      style: {
+        stroke: active
+          ? "#219468"
+          : !a?.enabled || !b?.enabled
+            ? "#aab2bd"
+            : effective
+              ? vlanColor(effective.vlan)
+              : "#7891ad",
+        strokeWidth: active ? 4 : 2,
+      },
+    };
+  });
+  return (
+    <>
       <div className="workspace">
         <aside className="catalog">
           <div className="panel-heading">
             <h2>Équipements</h2>
-            <span className="muted">Catalogue</span>
+            <span className="muted">Catalogue multiconstructeur</span>
           </div>
-          {Object.values(vendors).map((vendor) => (
+          <div className="catalog-filter">
+            <label>
+              Constructeur
+              <select
+                value={vendorFilter}
+                onChange={(e) => setVendorFilter(e.target.value)}
+              >
+                <option value="all">Tous</option>
+                {Object.values(vendors).map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="search-box">
+              <Search size={15} />
+              <input
+                aria-label="Rechercher équipement"
+                placeholder="Rechercher"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
+          {visibleVendors.map((vendor) => (
             <div key={vendor.id}>
               <div className="vendor-label">
-                <span className="green-dot" /> {vendor.name}
+                <span className="green-dot" />
+                {vendor.name}
               </div>
               <div className="catalog-list">
-                {vendor.deviceKinds.map((kind) => {
-                  const { name, icon: Icon } = kinds[kind];
-                  return (
-                    <button
-                      className="catalog-item"
-                      key={kind}
-                      onClick={() => addDevice(kind, vendor.id)}
-                    >
-                      <span className={`device-icon ${kind}`}>
-                        <Icon size={21} />
-                      </span>
-                      <span>
-                        {name}
-                        <small>
-                          {kind === "pc" ? "Terminal" : vendor.name}
-                        </small>
-                      </span>
-                      <Plus size={16} />
-                    </button>
-                  );
-                })}
+                {[
+                  ...vendor.deviceKinds.map((kind) => ({
+                    kind,
+                    id: undefined as string | undefined,
+                    name: kinds[kind].name,
+                  })),
+                  ...(vendor.profiles ?? []),
+                ]
+                  .filter((profile) =>
+                    `${profile.name} ${vendor.name}`
+                      .toLowerCase()
+                      .includes(search.toLowerCase()),
+                  )
+                  .map((profile) => {
+                    const { kind, id } = profile;
+                    const Icon = kinds[kind].icon;
+                    return (
+                      <button
+                        className="catalog-item"
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(
+                            "application/network-device",
+                            JSON.stringify({
+                              kind,
+                              vendor: vendor.id,
+                              profile: id,
+                            }),
+                          );
+                          e.dataTransfer.effectAllowed = "copy";
+                        }}
+                        key={id ?? kind}
+                        onClick={() =>
+                          addDevice(kind, vendor.id, undefined, id)
+                        }
+                      >
+                        <span className={`device-icon ${kind}`}>
+                          <Icon size={21} />
+                        </span>
+                        <span>
+                          {profile.name}
+                          <small>{vendor.name}</small>
+                        </span>
+                        <Plus size={16} />
+                      </button>
+                    );
+                  })}
               </div>
             </div>
           ))}
           <div className="catalog-help">
             <Cable size={17} />
             <p>
-              Ajoutez un équipement, puis reliez deux ports sur la topologie.
+              Ajoutez ou glissez un équipement, puis reliez deux ports libres.
             </p>
           </div>
         </aside>
         <main className="canvas">
           <div className="canvas-header">
-            <div>
-              <h1>Topologie réseau</h1>
+            <div className="project-heading">
+              <input
+                aria-label="Nom du projet"
+                value={project.name}
+                onChange={(e) =>
+                  onRename(
+                    e.target.value.trim() ? e.target.value : project.name,
+                  )
+                }
+              />
               <p>
-                {nodes.length} équipements · {edges.length} liaisons
+                {nodes.length} équipements · {edges.length} liaisons ·{" "}
+                {topology.plan?.length ?? 0} sous-réseaux
               </p>
             </div>
             <span className="saved">
-              <Check size={15} /> Sauvegarde locale
+              {saved ? "Sauvegarde locale" : "Stockage indisponible"}
             </span>
           </div>
-          <div className="flow">
-            <ReactFlow
+          <div className="canvas-tools">
+            <button
+              className="secondary"
+              title="Annuler"
+              aria-label="Annuler modification"
+              disabled={!history.past.length}
+              onClick={() => restore("undo")}
+            >
+              <Undo2 size={17} />
+            </button>
+            <button
+              className="secondary"
+              title="Rétablir"
+              aria-label="Rétablir modification"
+              disabled={!history.future.length}
+              onClick={() => restore("redo")}
+            >
+              <Redo2 size={17} />
+            </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                save(layoutTopology(ref.current));
+                setTimeout(
+                  () => void instance.current?.fitView({ padding: 0.15 }),
+                  50,
+                );
+              }}
+            >
+              <LayoutGrid size={17} />
+              <span>Organiser</span>
+            </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                setPlan(topology.plan ?? []);
+                open("plan");
+              }}
+            >
+              <Layers size={17} />
+              <span>VLSM</span>
+            </button>
+            <button className="secondary" onClick={() => open("simulation")}>
+              <Activity size={17} />
+              <span>Simuler</span>
+              {issues.length > 0 && (
+                <b className="issue-count">{issues.length}</b>
+              )}
+            </button>
+            <button className="primary generate" onClick={generate}>
+              <Code2 size={18} />
+              <span>Générer les scripts</span>
+            </button>
+          </div>
+          <div
+            className="flow"
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+            }}
+            onDrop={drop}
+          >
+            <ReactFlow<NetworkNode, Edge>
               nodes={nodes}
-              edges={edges}
+              edges={coloredEdges}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={connect}
               isValidConnection={validConnection}
               connectionMode={ConnectionMode.Loose}
-              onNodeClick={(_, node) => selectNode(node)}
-              onPaneClick={() => setSelectedId(null)}
-              defaultEdgeOptions={{
-                type: "default",
-                style: { stroke: "#7891ad", strokeWidth: 2 },
+              onNodeClick={(_, node) => {
+                setSelectedId(node.id);
+                setError("");
               }}
+              onPaneClick={() => setSelectedId(null)}
+              onInit={(flow) => {
+                instance.current = flow;
+              }}
+              defaultEdgeOptions={{ type: "default" }}
               fitView
-              minZoom={0.3}
+              minZoom={0.25}
               maxZoom={2}
             >
               <Background color="#d2dbe5" gap={22} />
               <Controls />
               <MiniMap pannable zoomable nodeColor="#6b8eb2" />
             </ReactFlow>
+            {!nodes.length && (
+              <div className="canvas-empty">
+                <Network size={30} />
+                <p>Ajoutez vos premiers équipements.</p>
+              </div>
+            )}
           </div>
           {error && !dialog && (
             <div role="alert" className="error canvas-error">
@@ -428,188 +907,22 @@ function App() {
         <aside className="inspector">
           <div className="panel-heading">
             <h2>Configuration</h2>
-            <span className="muted">Propriétés</span>
+            <span className="muted">Propriétés de l’équipement</span>
           </div>
-          {selected && selectedPort ? (
-            <div className="inspector-content">
-              <div className="selected-device">
-                <span className={`device-icon ${selected.data.kind}`}>
-                  <Network size={19} />
-                </span>
-                <div>
-                  <strong>{selected.data.hostname}</strong>
-                  <small>{kinds[selected.data.kind].name}</small>
-                </div>
-              </div>
-              <label>
-                Nom d’équipement
-                <input
-                  value={selected.data.hostname}
-                  onChange={(e) => updateDevice({ hostname: e.target.value })}
-                />
-              </label>
-              {selected.data.kind === "switch" && (
-                <section>
-                  <h3>VLAN</h3>
-                  {selected.data.vlans.map((vlan, index) => (
-                    <div className="vlan-row" key={index}>
-                      <input
-                        aria-label="Identifiant VLAN"
-                        type="number"
-                        min="2"
-                        max="4094"
-                        value={vlan.id}
-                        onChange={(e) =>
-                          updateDevice({
-                            vlans: selected.data.vlans.map((v, i) =>
-                              i === index
-                                ? { ...v, id: Number(e.target.value) }
-                                : v,
-                            ),
-                          })
-                        }
-                      />
-                      <input
-                        aria-label="Nom VLAN"
-                        value={vlan.name}
-                        onChange={(e) =>
-                          updateDevice({
-                            vlans: selected.data.vlans.map((v, i) =>
-                              i === index ? { ...v, name: e.target.value } : v,
-                            ),
-                          })
-                        }
-                      />
-                      <button
-                        className="icon-button"
-                        aria-label="Supprimer VLAN"
-                        onClick={() =>
-                          updateDevice({
-                            vlans: selected.data.vlans.filter(
-                              (_, i) => i !== index,
-                            ),
-                          })
-                        }
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    className="secondary full"
-                    onClick={() => {
-                      let id = 10;
-                      while (selected.data.vlans.some((v) => v.id === id)) id++;
-                      updateDevice({
-                        vlans: [
-                          ...selected.data.vlans,
-                          { id, name: `VLAN${id}` },
-                        ],
-                      });
-                    }}
-                  >
-                    <Plus size={15} /> Ajouter un VLAN
-                  </button>
-                </section>
+          {selected ? (
+            <DeviceSettings
+              key={selected.id}
+              device={selected.data}
+              plan={topology.plan ?? []}
+              occupied={nodes.flatMap((node) =>
+                node.data.ports.flatMap((port) => [
+                  port.address,
+                  ...(port.subinterfaces ?? []).map((sub) => sub.address),
+                ]),
               )}
-              <section>
-                <h3>Interfaces</h3>
-                <label>
-                  Port
-                  <select
-                    value={portIndex}
-                    onChange={(e) => setPortIndex(Number(e.target.value))}
-                  >
-                    {selected.data.ports.map((port, i) => (
-                      <option value={i} key={port.name}>
-                        {port.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {selected.data.kind === "switch" ? (
-                  <>
-                    <label>
-                      Mode
-                      <select
-                        value={selectedPort.mode}
-                        onChange={(e) =>
-                          updatePort({ mode: e.target.value as Port["mode"] })
-                        }
-                      >
-                        <option value="access">Access</option>
-                        <option value="trunk">Trunk</option>
-                      </select>
-                    </label>
-                    {selectedPort.mode === "access" ? (
-                      <label>
-                        VLAN access
-                        <select
-                          value={selectedPort.vlan}
-                          onChange={(e) =>
-                            updatePort({ vlan: Number(e.target.value) })
-                          }
-                        >
-                          <option value={1}>1 — Default</option>
-                          {selected.data.vlans.map((v, i) => (
-                            <option key={i} value={v.id}>
-                              {v.id} — {v.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : (
-                      <label>
-                        VLAN autorisés
-                        <input
-                          value={selectedPort.allowedVlans}
-                          onChange={(e) =>
-                            updatePort({ allowedVlans: e.target.value })
-                          }
-                          placeholder="1,10,20"
-                        />
-                      </label>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <label>
-                      Adresse IPv4
-                      <input
-                        value={selectedPort.address}
-                        onChange={(e) =>
-                          updatePort({ address: e.target.value })
-                        }
-                        placeholder="192.168.1.1"
-                      />
-                    </label>
-                    <label>
-                      Préfixe CIDR
-                      <input
-                        type="number"
-                        min="0"
-                        max="32"
-                        value={selectedPort.prefix}
-                        onChange={(e) =>
-                          updatePort({ prefix: Number(e.target.value) })
-                        }
-                      />
-                    </label>
-                  </>
-                )}
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={selectedPort.enabled}
-                    onChange={(e) => updatePort({ enabled: e.target.checked })}
-                  />{" "}
-                  Interface activée
-                </label>
-              </section>
-              <button className="danger full" onClick={removeDevice}>
-                <Trash2 size={16} /> Supprimer l’équipement
-              </button>
-            </div>
+              change={updateDevice}
+              onRemove={removeDevice}
+            />
           ) : (
             <div className="empty">
               <ChevronRight size={26} />
@@ -618,63 +931,63 @@ function App() {
           )}
         </aside>
       </div>
-      <footer>
-        <span>
-          <span className="green-dot" /> Studio local
-        </span>
-        <span>IPv4 · Cisco IOS / IOS XE</span>
-      </footer>
       {dialog && (
-        <div
-          className="overlay"
-          onClick={() => {
-            setDialog(null);
-            setError("");
-          }}
-        >
+        <div className="overlay" onClick={() => open(null)}>
           <div
             className="modal"
             role="dialog"
             aria-modal="true"
-            aria-label={
-              dialog === "scripts" ? "Configurations Cisco" : "Calculateur VLSM"
-            }
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
               <h2>
-                {dialog === "scripts"
-                  ? "Configurations Cisco"
-                  : "Calculateur VLSM"}
+                {
+                  {
+                    scripts: "Configurations réseau",
+                    plan: "Plan d’adressage VLSM",
+                    simulation: "Simulation de connectivité",
+                  }[dialog]
+                }
               </h2>
               <button
                 className="icon-button"
                 aria-label="Fermer"
-                onClick={() => {
-                  setDialog(null);
-                  setError("");
-                }}
+                onClick={() => open(null)}
               >
                 <X size={21} />
               </button>
             </div>
-            {dialog === "scripts" ? (
+            {dialog === "scripts" && (
               <>
                 <div className="script-tabs">
-                  {configs.map((config, index) => (
+                  {configs.map((c, i) => (
                     <button
-                      key={config.filename}
-                      className={index === configIndex ? "active" : ""}
+                      key={c.filename}
+                      className={i === configIndex ? "active" : ""}
                       onClick={() => {
-                        setConfigIndex(index);
-                        setCopyStatus(false);
+                        setConfigIndex(i);
+                        setCopied(false);
                       }}
                     >
-                      {config.filename}
+                      {c.filename}
                     </button>
                   ))}
                 </div>
-                <pre>{configs[configIndex]?.text}</pre>
+                <textarea
+                  className="script-editor"
+                  aria-label="Configuration générée"
+                  value={configs[configIndex]?.text ?? ""}
+                  onChange={(e) =>
+                    setConfigs((current) =>
+                      current.map((c, i) =>
+                        i === configIndex ? { ...c, text: e.target.value } : c,
+                      ),
+                    )
+                  }
+                />
+                {configs[configIndex]?.instructions && (
+                  <p className="muted">{configs[configIndex].instructions}</p>
+                )}
                 <div className="modal-actions">
                   <button
                     className="secondary"
@@ -683,16 +996,16 @@ function App() {
                         await navigator.clipboard.writeText(
                           configs[configIndex].text,
                         );
-                        setCopyStatus(true);
+                        setCopied(true);
                       } catch {
                         setError("Copie impossible dans ce navigateur.");
                       }
                     }}
                   >
-                    {copyStatus ? "Copié" : "Copier"}
+                    {copied ? "Copié" : "Copier"}
                   </button>
                   <button
-                    className="primary"
+                    className="secondary"
                     onClick={() =>
                       download(
                         configs[configIndex].filename,
@@ -700,30 +1013,38 @@ function App() {
                       )
                     }
                   >
-                    <Download size={16} /> Télécharger
+                    <Download size={16} />
+                    Fichier
+                  </button>
+                  <button className="primary" onClick={zip}>
+                    <Download size={16} />
+                    Tout télécharger (ZIP)
                   </button>
                 </div>
               </>
-            ) : (
+            )}
+            {dialog === "plan" && (
               <>
                 <div className="vlsm-form">
                   <label>
                     Adresse réseau
                     <input
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
+                      value={base}
+                      onChange={(e) => setBase(e.target.value)}
                     />
                   </label>
                   <label>
                     CIDR
                     <input
                       type="number"
+                      min={0}
+                      max={32}
                       value={prefix}
                       onChange={(e) => setPrefix(Number(e.target.value))}
                     />
                   </label>
                   <label>
-                    Tailles des groupes
+                    Groupes (nom:hôtes)
                     <input
                       value={groups}
                       onChange={(e) => setGroups(e.target.value)}
@@ -733,34 +1054,160 @@ function App() {
                 <button className="primary" onClick={calculate}>
                   Calculer
                 </button>
-                {subnets.length > 0 && (
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Hôtes</th>
-                          <th>Réseau</th>
-                          <th>Premier hôte</th>
-                          <th>Dernier hôte</th>
-                          <th>Broadcast</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {subnets.map((s) => (
-                          <tr key={s.network}>
-                            <td>{s.hosts}</td>
-                            <td>
-                              {s.network}/{s.prefix}
-                            </td>
-                            <td>{s.first}</td>
-                            <td>{s.last}</td>
-                            <td>{s.broadcast}</td>
+                {plan.length > 0 && (
+                  <>
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Groupe</th>
+                            <th>Hôtes</th>
+                            <th>Réseau</th>
+                            <th>Premier hôte</th>
+                            <th>Dernier hôte</th>
+                            <th>Broadcast</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody>
+                          {plan.map((s) => (
+                            <tr key={s.network}>
+                              <td>{s.name}</td>
+                              <td>{s.hosts}</td>
+                              <td>
+                                {s.network}/{s.prefix}
+                              </td>
+                              <td>{s.first}</td>
+                              <td>{s.last}</td>
+                              <td>{s.broadcast}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="modal-actions">
+                      <button
+                        className="secondary"
+                        onClick={() =>
+                          download(
+                            "plan-adressage.csv",
+                            [
+                              "Groupe,Hôtes,Réseau,Premier,Dernier,Broadcast",
+                              ...plan.map(
+                                (s) =>
+                                  `"${s.name.replace(/"/g, '""')}",${s.hosts},${s.network}/${s.prefix},${s.first},${s.last},${s.broadcast}`,
+                              ),
+                            ].join("\n"),
+                          )
+                        }
+                      >
+                        CSV
+                      </button>
+                      <button className="primary" onClick={applyPlan}>
+                        Enregistrer le plan
+                      </button>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+            {dialog === "simulation" && (
+              <>
+                <div className="simulation-form">
+                  <label>
+                    Source
+                    <select
+                      value={source}
+                      onChange={(e) => setSource(e.target.value)}
+                    >
+                      <option value="">Sélectionner</option>
+                      {endpoints.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.data.hostname}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Destination
+                    <select
+                      value={target}
+                      onChange={(e) => setTarget(e.target.value)}
+                    >
+                      <option value="">Sélectionner</option>
+                      {endpoints.map((n) => (
+                        <option key={n.id} value={n.id}>
+                          {n.data.hostname}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      setSimulation(simulatePing(topology, source, target))
+                    }
+                  >
+                    Tester le ping
+                  </button>
+                </div>
+                {simulation && (
+                  <div
+                    className={
+                      simulation.reachable ? "success-result" : "error"
+                    }
+                  >
+                    <strong>
+                      {simulation.reachable
+                        ? "Connectivité possible"
+                        : "Échec du test"}
+                    </strong>
+                    <p>{simulation.message}</p>
+                    <p>
+                      {simulation.path
+                        .map(
+                          (id) =>
+                            nodes.find((n) => n.id === id)?.data.hostname ?? id,
+                        )
+                        .join(" → ")}
+                    </p>
+                    {simulation.reachable && (
+                      <button
+                        className="secondary"
+                        onClick={() => setDialog(null)}
+                      >
+                        Afficher le chemin
+                      </button>
+                    )}
                   </div>
                 )}
+                <h3 className="section-title">Diagnostic</h3>
+                {!issues.length ? (
+                  <p className="muted">
+                    Aucune anomalie de structure détectée.
+                  </p>
+                ) : (
+                  <ul className="diagnostics">
+                    {issues.map((i, index) => (
+                      <li className={i.severity} key={index}>
+                        {i.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <h3 className="section-title">Baux DHCP simulés</h3>
+                {listDhcpLeases(topology).map((lease, i) => (
+                  <p key={i}>
+                    {lease.hostname} —{" "}
+                    {lease.address
+                      ? `${lease.address}/${lease.prefix} · ${lease.gateway}`
+                      : "Aucun bail disponible"}
+                  </p>
+                ))}
+                <p className="muted">
+                  Simulation logique IPv4 : VLAN, sous-réseaux, routes
+                  statiques, DHCP, ACL et OSPF intra-aire. Le NAT, IPv6 et les
+                  protocoles de niveau 2 ne sont pas simulés.
+                </p>
               </>
             )}
             {error && (
@@ -771,7 +1218,7 @@ function App() {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
 export default App;
