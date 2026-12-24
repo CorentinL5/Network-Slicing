@@ -222,17 +222,16 @@ function controllerAdapter(
         );
       lines.push("", "## Ports", "", ...steps, "");
       for (const port of device.ports) {
-        if (port.mode === "trunk" && !trunkVlans(port, ids).includes(1)) {
-          throw new Error(
-            `${port.name} : ce profil de contrôleur exige le VLAN natif 1.`,
-          );
+        const native = port.nativeVlan ?? 1;
+        if (port.mode === "trunk" && !trunkVlans(port, ids).includes(native)) {
+          throw new Error(`${port.name} : le VLAN natif doit être autorisé.`);
         }
         const vlan =
           port.mode === "access"
             ? `VLAN natif ${port.vlan}, aucun VLAN marqué`
-            : `VLAN natif 1, VLAN marqués ${
+            : `VLAN natif ${native}, VLAN marqués ${
                 trunkVlans(port, ids)
-                  .filter((id) => id !== 1)
+                  .filter((id) => id !== native)
                   .join(", ") || "aucun"
               }`;
         lines.push(
@@ -269,17 +268,26 @@ function controllerAdapter(
       )
         throw new Error("Le profil AP utilise un port uplink trunk.");
       const allowed = trunkVlans(uplink, ids);
-      if (!allowed.includes(1))
-        throw new Error("Le port uplink doit inclure le VLAN natif 1.");
+      const native = uplink.nativeVlan ?? 1;
+      if (!allowed.includes(native))
+        throw new Error("Le port uplink doit inclure le VLAN natif.");
       const lines = [
         `# ${platform} — ${device.hostname}`,
         "",
         "## Point d’accès",
-        `Uplink ${uplink.enabled ? "actif" : "désactivé"} : VLAN natif 1, VLAN marqués ${allowed.filter((v) => v !== 1).join(", ") || "aucun"}.`,
-        "Configurer ces VLAN sur le switch raccordé. Laisser le réseau de gestion intact.",
+        `Uplink ${uplink.enabled ? "actif" : "désactivé"} : VLAN natif ${native}, VLAN marqués ${allowed.filter((v) => v !== native).join(", ") || "aucun"}.`,
+        "Configurer ces VLAN sur le switch raccordé. Vérifier la connexion au contrôleur avant de modifier le réseau de gestion.",
         "",
         "## Réseaux Wi-Fi",
       ];
+      if (device.management) {
+        ipv4ToNumber(device.management.address);
+        ipv4ToNumber(device.management.gateway);
+        subnetMask(device.management.prefix);
+        lines.push(
+          `- Configurer l’adresse de gestion ${device.management.address}/${device.management.prefix}, passerelle ${device.management.gateway}, sur le VLAN natif ${native}.`,
+        );
+      }
       for (const vlan of device.vlans)
         lines.push(`- Créer le réseau VLAN ${vlan.id} (${vlan.name}).`);
       const used = new Set<string>();
@@ -292,8 +300,23 @@ function controllerAdapter(
         )
           throw new Error(`SSID invalide ou VLAN non autorisé : ${ssid.name}`);
         used.add(ssid.name);
+        const security = ssid.security ?? "wpa2-personal";
+        if (
+          ![
+            "wpa2-personal",
+            "wpa3-personal",
+            "wpa2-enterprise",
+            "wpa3-enterprise",
+          ].includes(security)
+        )
+          throw new Error("Mode Wi-Fi inconnu.");
+        if (security.endsWith("enterprise")) {
+          if (!ssid.radius)
+            throw new Error(`Le SSID ${ssid.name} requiert un serveur RADIUS.`);
+          ipv4ToNumber(ssid.radius);
+        }
         lines.push(
-          `- Créer le SSID ${ssid.name}, affecter le VLAN ${ssid.vlan} et définir une authentification adaptée dans le contrôleur.`,
+          `- Créer le SSID ${ssid.name}, affecter le VLAN ${ssid.vlan}, choisir ${security.toUpperCase()} selon les possibilités du modèle. ${security.endsWith("enterprise") ? `Configurer un profil RADIUS vers ${ssid.radius}, UDP 1812/1813, saisir le secret partagé directement dans le contrôleur et configurer les certificats EAP adaptés.` : "Saisir une phrase secrète forte directement dans le contrôleur."}${ssid.guest ? " Activer l’isolation des clients invités et limiter leur accès au LAN dans le pare-feu." : ""}`,
         );
       }
       return {

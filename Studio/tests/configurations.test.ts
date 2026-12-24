@@ -49,6 +49,8 @@ test("multi-vendor project exports a ZIP with each device and deployment instruc
     [
       ...configs.map((c) => c.filename),
       "DEPLOIEMENT.md",
+      "VERIFICATION.md",
+      "INVENTAIRE.md",
       "topologie.json",
     ].sort(),
   );

@@ -12,14 +12,28 @@ export interface PlannedSubnet {
   last: string;
   broadcast: string;
 }
+export interface Site {
+  id: string;
+  name: string;
+  network: string;
+  prefix: number;
+}
+export interface SiteLink {
+  id: string;
+  source: string;
+  target: string;
+  transport: "wan" | "internet" | "vpn";
+}
 export type Topology = {
   nodes: NetworkNode[];
   edges: Edge[];
   plan?: PlannedSubnet[];
+  sites?: Site[];
+  siteLinks?: SiteLink[];
 };
 export type Project = { id: string; name: string; topology: Topology };
 export type ProjectStore = {
-  version: 2;
+  version: 3;
   activeProjectId: string;
   projects: Project[];
 };
@@ -42,8 +56,30 @@ function integer(value: unknown, min: number, max: number): value is number {
 function fail(): never {
   throw new Error("Projet JSON invalide ou version non prise en charge.");
 }
+function withoutSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSecrets);
+  if (!record(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([key]) =>
+          !/^(?:password|passwd|secret|sharedSecret|preSharedKey|psk|community|token|credential|apiKey|privateKey)$/i.test(
+            key,
+          ),
+      )
+      .map(([key, item]) => [key, withoutSecrets(item)]),
+  );
+}
 
-const kinds: DeviceKind[] = ["switch", "router", "pc", "firewall", "ap"];
+const kinds: DeviceKind[] = [
+  "switch",
+  "router",
+  "pc",
+  "firewall",
+  "ap",
+  "server",
+  "nas",
+];
 
 function validAddress(value: unknown): boolean {
   return record(value) && text(value.address) && integer(value.prefix, 0, 32);
@@ -63,6 +99,11 @@ function validPortSettings(port: Record<string, unknown>): boolean {
     optional(port.natRole, (item) => item === "inside" || item === "outside") &&
     optional(port.aclIn, text) &&
     optional(port.portfast, (item) => typeof item === "boolean") &&
+    optional(port.zone, (item) =>
+      ["lan", "wan", "dmz", "management"].includes(String(item)),
+    ) &&
+    optional(port.dhcpRelay, text) &&
+    optional(port.nativeVlan, (item) => integer(item, 1, 4094)) &&
     optional(port.subinterfaces, (item) =>
       listOf(
         item,
@@ -78,11 +119,54 @@ function validPortSettings(port: Record<string, unknown>): boolean {
 function validDeviceSettings(device: Record<string, unknown>): boolean {
   return (
     optional(device.model, text) &&
+    optional(device.siteId, text) &&
+    optional(device.firmware, text) &&
+    optional(device.cpe, text) &&
+    optional(
+      device.management,
+      (item) => record(item) && validAddress(item) && text(item.gateway),
+    ) &&
+    optional(device.services, validServices) &&
+    optional(device.firewall, validFirewall) &&
+    optional(
+      device.bgp,
+      (item) =>
+        record(item) &&
+        integer(item.asn, 1, 4294967295) &&
+        listOf(
+          item.neighbors,
+          (n) => record(n) && text(n.address) && integer(n.asn, 1, 4294967295),
+        ) &&
+        listOf(item.networks, validAddress),
+    ) &&
+    optional(device.vrrp, (item) =>
+      listOf(
+        item,
+        (v) =>
+          record(v) &&
+          text(v.interface) &&
+          integer(v.group, 1, 255) &&
+          text(v.virtualIp) &&
+          integer(v.priority, 1, 254),
+      ),
+    ) &&
     optional(device.ssids, (item) =>
       listOf(
         item,
         (ssid) =>
-          record(ssid) && text(ssid.name) && integer(ssid.vlan, 1, 4094),
+          record(ssid) &&
+          text(ssid.name) &&
+          integer(ssid.vlan, 1, 4094) &&
+          optional(ssid.security, (v) =>
+            [
+              "wpa2-personal",
+              "wpa3-personal",
+              "wpa2-enterprise",
+              "wpa3-enterprise",
+            ].includes(String(v)),
+          ) &&
+          optional(ssid.guest, (v) => typeof v === "boolean") &&
+          optional(ssid.radius, text),
       ),
     ) &&
     optional(device.routes, (item) =>
@@ -151,6 +235,97 @@ function validDeviceSettings(device: Record<string, unknown>): boolean {
   );
 }
 
+function validServices(value: unknown): boolean {
+  return (
+    record(value) &&
+    optional(value.os, (item) =>
+      ["windows2022", "windows2025", "linux"].includes(String(item)),
+    ) &&
+    optional(value.dhcp, (item) => typeof item === "boolean") &&
+    optional(
+      value.dns,
+      (item) =>
+        record(item) &&
+        text(item.zone) &&
+        listOf(item.forwarders, text) &&
+        listOf(
+          item.records,
+          (r) => record(r) && text(r.name) && text(r.address),
+        ),
+    ) &&
+    optional(
+      value.ad,
+      (item) => record(item) && text(item.domain) && text(item.netbios),
+    ) &&
+    optional(
+      value.radius,
+      (item) =>
+        record(item) &&
+        text(item.group) &&
+        listOf(
+          item.clients,
+          (c) => record(c) && text(c.name) && text(c.address),
+        ),
+    ) &&
+    optional(value.ntp, (item) => record(item) && listOf(item.servers, text)) &&
+    optional(
+      value.snmp,
+      (item) => record(item) && text(item.manager) && text(item.username),
+    ) &&
+    optional(value.syslog, (item) => record(item) && text(item.destination))
+  );
+}
+function validFirewall(value: unknown): boolean {
+  return (
+    record(value) &&
+    listOf(
+      value.objects,
+      (item) => record(item) && text(item.name) && validAddress(item),
+    ) &&
+    listOf(
+      value.policies,
+      (item) =>
+        record(item) &&
+        text(item.name) &&
+        text(item.from) &&
+        text(item.to) &&
+        text(item.source) &&
+        text(item.destination) &&
+        listOf(item.services, text) &&
+        (item.action === "accept" || item.action === "deny") &&
+        typeof item.nat === "boolean",
+    ) &&
+    listOf(
+      value.vips,
+      (item) =>
+        record(item) &&
+        text(item.name) &&
+        text(item.externalIp) &&
+        text(item.mappedIp) &&
+        text(item.interface) &&
+        integer(item.externalPort, 1, 65535) &&
+        integer(item.mappedPort, 1, 65535) &&
+        (item.protocol === "tcp" || item.protocol === "udp"),
+    ) &&
+    listOf(
+      value.vpn,
+      (item) =>
+        record(item) &&
+        text(item.name) &&
+        text(item.interface) &&
+        text(item.remoteGateway) &&
+        text(item.localNetwork) &&
+        integer(item.localPrefix, 0, 32) &&
+        text(item.remoteNetwork) &&
+        integer(item.remotePrefix, 0, 32),
+    ) &&
+    listOf(
+      value.relays,
+      (item) => record(item) && text(item.interface) && text(item.server),
+    )
+  );
+}
+
 function readDevice(value: unknown): Device {
   if (
     !record(value) ||
@@ -199,14 +374,14 @@ function readDevice(value: unknown): Device {
   )
     fail();
   // Preserve vendor-specific and optional network settings across exports.
-  return {
+  return withoutSecrets({
     ...value,
     vendor: value.vendor,
     kind: value.kind as DeviceKind,
     hostname: value.hostname,
     vlans,
     ports,
-  } as Device;
+  }) as Device;
 }
 
 export function readTopology(value: unknown): Topology {
@@ -314,18 +489,70 @@ export function readTopology(value: unknown): Topology {
     nodes,
     edges,
     ...(value.plan ? { plan: value.plan as PlannedSubnet[] } : {}),
+    ...readSites(value, nodes),
   };
+}
+
+function readSites(
+  value: Record<string, unknown>,
+  nodes: NetworkNode[],
+): Pick<Topology, "sites" | "siteLinks"> {
+  if (value.sites === undefined && value.siteLinks === undefined) return {};
+  if (
+    !listOf(
+      value.sites,
+      (item) =>
+        record(item) &&
+        text(item.id) &&
+        !!item.id &&
+        text(item.name) &&
+        !!item.name.trim() &&
+        text(item.network) &&
+        integer(item.prefix, 0, 32),
+    )
+  )
+    fail();
+  const sites = value.sites as Site[];
+  const ids = new Set(sites.map((s) => s.id));
+  if (
+    ids.size !== sites.length ||
+    !ids.size ||
+    nodes.some((n) => n.data.siteId && !ids.has(n.data.siteId))
+  )
+    fail();
+  const links = value.siteLinks ?? [];
+  if (
+    !listOf(
+      links,
+      (item) =>
+        record(item) &&
+        text(item.id) &&
+        text(item.source) &&
+        text(item.target) &&
+        item.source !== item.target &&
+        ["wan", "internet", "vpn"].includes(String(item.transport)) &&
+        nodes.some((n) => n.id === item.source) &&
+        nodes.some((n) => n.id === item.target),
+    )
+  )
+    fail();
+  const siteLinks = links as SiteLink[];
+  if (new Set(siteLinks.map((l) => l.id)).size !== siteLinks.length) fail();
+  return { sites, siteLinks };
 }
 
 /** Remove React Flow's transient selection and measurement state before saving. */
 export function snapshotTopology(topology: Topology): Topology {
   return {
     ...(topology.plan ? { plan: topology.plan } : {}),
+    ...(topology.sites
+      ? { sites: topology.sites, siteLinks: topology.siteLinks ?? [] }
+      : {}),
     nodes: topology.nodes.map(({ id, type, position, data }) => ({
       id,
       type,
       position: { ...position },
-      data,
+      data: withoutSecrets(data) as Device,
     })),
     edges: topology.edges.map(
       ({ id, source, target, sourceHandle, targetHandle }) => ({
@@ -345,7 +572,7 @@ export function createProjectStore(
   id = "project-1",
 ): ProjectStore {
   return {
-    version: 2,
+    version: 3,
     activeProjectId: id,
     projects: [{ id, name, topology: snapshotTopology(topology) }],
   };
@@ -361,7 +588,7 @@ export function loadProjectStore(
       const value: unknown = JSON.parse(storageText);
       if (
         !record(value) ||
-        value.version !== 2 ||
+        (value.version !== 2 && value.version !== 3) ||
         !text(value.activeProjectId) ||
         !Array.isArray(value.projects) ||
         !value.projects.length
@@ -388,7 +615,7 @@ export function loadProjectStore(
         !projects.some((project) => project.id === value.activeProjectId)
       )
         fail();
-      return { version: 2, activeProjectId: value.activeProjectId, projects };
+      return { version: 3, activeProjectId: value.activeProjectId, projects };
     } catch {
       /* Try the previous local format before using the example. */
     }
@@ -416,7 +643,7 @@ export function serializeProjectStore(store: ProjectStore): string {
 export function exportProject(project: Project): string {
   return JSON.stringify(
     {
-      version: 2,
+      version: 3,
       project: { ...project, topology: snapshotTopology(project.topology) },
     },
     null,
@@ -432,7 +659,8 @@ export function importProject(source: string): Project {
     return fail();
   }
   if (!record(value)) return fail();
-  if (value.version !== undefined && value.version !== 2) return fail();
+  if (value.version !== undefined && value.version !== 2 && value.version !== 3)
+    return fail();
   // The first studio version exported the topology directly.
   if (
     value.version === undefined &&
@@ -445,7 +673,8 @@ export function importProject(source: string): Project {
       topology: readTopology(value),
     };
   }
-  const project = value.version === 2 ? value.project : value;
+  const project =
+    value.version === 2 || value.version === 3 ? value.project : value;
   if (
     !record(project) ||
     !text(project.id) ||

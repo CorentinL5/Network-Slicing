@@ -1,4 +1,5 @@
-export type DeviceKind = "switch" | "router" | "pc" | "firewall" | "ap";
+export type DeviceKind =
+  "switch" | "router" | "pc" | "firewall" | "ap" | "server" | "nas";
 export type PortMode = "access" | "trunk" | "routed";
 export interface Vlan {
   id: number;
@@ -47,6 +48,63 @@ export interface Bundle {
   id: number;
   ports: string[];
 }
+export interface ServerServices {
+  os?: "windows2022" | "windows2025" | "linux";
+  dhcp?: boolean;
+  dns?: {
+    zone: string;
+    forwarders: string[];
+    records: { name: string; address: string }[];
+  };
+  ad?: { domain: string; netbios: string };
+  radius?: { clients: { name: string; address: string }[]; group: string };
+  ntp?: { servers: string[] };
+  snmp?: { manager: string; username: string };
+  syslog?: { destination: string };
+}
+export interface FirewallSettings {
+  objects: { name: string; address: string; prefix: number }[];
+  policies: {
+    name: string;
+    from: string;
+    to: string;
+    source: string;
+    destination: string;
+    services: string[];
+    action: "accept" | "deny";
+    nat: boolean;
+  }[];
+  vips: {
+    name: string;
+    externalIp: string;
+    mappedIp: string;
+    interface: string;
+    externalPort: number;
+    mappedPort: number;
+    protocol: "tcp" | "udp";
+  }[];
+  vpn: {
+    name: string;
+    interface: string;
+    remoteGateway: string;
+    localNetwork: string;
+    localPrefix: number;
+    remoteNetwork: string;
+    remotePrefix: number;
+  }[];
+  relays: { interface: string; server: string }[];
+}
+export interface Bgp {
+  asn: number;
+  neighbors: { address: string; asn: number }[];
+  networks: Address[];
+}
+export interface Vrrp {
+  interface: string;
+  group: number;
+  virtualIp: string;
+  priority: number;
+}
 export interface Port {
   name: string;
   mode: PortMode;
@@ -63,6 +121,9 @@ export interface Port {
   natRole?: "inside" | "outside";
   aclIn?: string;
   portfast?: boolean;
+  zone?: "lan" | "wan" | "dmz" | "management";
+  dhcpRelay?: string;
+  nativeVlan?: number;
 }
 export interface Device extends Record<string, unknown> {
   vendor: string;
@@ -71,7 +132,22 @@ export interface Device extends Record<string, unknown> {
   vlans: Vlan[];
   ports: Port[];
   model?: string;
-  ssids?: { name: string; vlan: number }[];
+  firmware?: string;
+  cpe?: string;
+  siteId?: string;
+  management?: Address & { gateway: string };
+  ssids?: {
+    name: string;
+    vlan: number;
+    security?:
+      "wpa2-personal" | "wpa3-personal" | "wpa2-enterprise" | "wpa3-enterprise";
+    guest?: boolean;
+    radius?: string;
+  }[];
+  services?: ServerServices;
+  firewall?: FirewallSettings;
+  bgp?: Bgp;
+  vrrp?: Vrrp[];
   routes?: StaticRoute[];
   dhcpPools?: DhcpPool[];
   ospf?: Ospf;

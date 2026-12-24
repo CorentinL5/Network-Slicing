@@ -44,14 +44,14 @@ const tags = (port: Port) =>
 function ingress(port: Port, tag: number): number | undefined {
   if (port.mode === "access") return tag === 0 ? port.vlan : undefined;
   if (port.mode === "trunk") {
-    const vlan = tag || 1;
+    const vlan = tag || port.nativeVlan || 1;
     return tags(port).includes(vlan) ? vlan : undefined;
   }
 }
 function egress(port: Port, vlan: number): number | undefined {
   if (port.mode === "access") return port.vlan === vlan ? 0 : undefined;
   if (port.mode === "trunk" && tags(port).includes(vlan))
-    return vlan === 1 ? 0 : vlan;
+    return vlan === (port.nativeVlan ?? 1) ? 0 : vlan;
 }
 function endpoints(topology: Topology): Endpoint[] {
   return topology.nodes
@@ -147,15 +147,24 @@ function linkPath(
 function resolveEndpoints(topology: Topology): Endpoint[] {
   const list = endpoints(topology);
   const used = new Set(list.map((e) => e.address).filter(Boolean));
+  for (const node of topology.nodes)
+    if (node.data.management?.address) used.add(node.data.management.address);
   const pools = topology.nodes.flatMap((node) =>
     (node.data.dhcpPools ?? []).map((pool) => ({ node, pool })),
   );
   for (const client of list.filter((e) => e.dhcp && !e.address)) {
     for (const { node, pool } of pools) {
-      const gateway = list.find(
-        (e) => e.node.id === node.id && e.address === pool.gateway,
+      const server = list.find(
+        (e) =>
+          e.node.id === node.id &&
+          e.address &&
+          contains(pool, e.address) &&
+          linkPath(topology, client, e),
       );
-      if (!gateway || !linkPath(topology, client, gateway)) continue;
+      const gateway = list.find(
+        (e) => e.address === pool.gateway && linkPath(topology, client, e),
+      );
+      if (!server || !gateway) continue;
       let first: number, last: number;
       try {
         validateDhcp(node.data);
@@ -216,6 +225,24 @@ export function diagnose(topology: Topology): Diagnostic[] {
           error((e as Error).message);
         }
     }
+    if (d.management?.address) {
+      try {
+        validateHost(d.management.address, d.management.prefix);
+        const address = numberToIpv4(ipv4ToNumber(d.management.address));
+        if (addresses.has(address))
+          error(
+            `${name} : IPv4 de gestion ${address} déjà utilisée par ${addresses.get(address)}.`,
+          );
+        else addresses.set(address, `${name} gestion`);
+        if (
+          d.management.gateway &&
+          !contains(d.management, d.management.gateway)
+        )
+          error(`${name} : passerelle de gestion hors du sous-réseau.`);
+      } catch (e) {
+        error(`${name} : ${(e as Error).message}`);
+      }
+    }
     for (const route of d.routes ?? [])
       try {
         validateNetwork(route.network, route.prefix);
@@ -275,6 +302,8 @@ function walk(
   all: Endpoint[],
   start: Endpoint,
   target: Endpoint,
+  acceptedFlows: Set<string> = new Set(),
+  reply = false,
 ): SimulationResult {
   let current = start,
     path = [start.node.id];
@@ -396,12 +425,61 @@ function walk(
       return failure(
         `${current.node.data.hostname} : aucune route ou liaison utilisable.`,
       );
+    if (
+      current.node.data.kind === "firewall" &&
+      current.node.id !== start.node.id
+    ) {
+      const firewall = current.node.data.firewall;
+      if (!firewall)
+        return failure(
+          `${current.node.data.hostname} : aucune politique de filtrage définie.`,
+        );
+      const key = JSON.stringify([
+        current.node.id,
+        current.port.name,
+        hop.endpoint.port.name,
+      ]);
+      const reverseKey = JSON.stringify([
+        current.node.id,
+        hop.endpoint.port.name,
+        current.port.name,
+      ]);
+      if (!(reply && acceptedFlows.has(reverseKey))) {
+        const matches = (name: string, address: string) =>
+          name.toLowerCase() === "all" ||
+          firewall.objects.some(
+            (object) => object.name === name && contains(object, address),
+          );
+        const rule = firewall.policies.find(
+          (p) =>
+            p.from === current.port.name &&
+            p.to === hop!.endpoint.port.name &&
+            matches(p.source, start.address) &&
+            matches(p.destination, target.address) &&
+            p.services.some((service) =>
+              ["ALL", "PING"].includes(service.toUpperCase()),
+            ),
+        );
+        if (!rule || rule.action !== "accept")
+          return failure(
+            `${current.node.data.hostname} : ICMP refusé par la politique de sécurité.`,
+          );
+        if (rule.nat)
+          return failure(
+            `${current.node.data.hostname} : NAT de cette règle non simulé.`,
+          );
+        if (!reply) acceptedFlows.add(key);
+      }
+    }
     const link = linkPath(topology, hop.endpoint, hop.next);
     if (!link) return failure("Liaison de niveau 2 introuvable.");
     path = [...path, ...link.slice(1)];
-    if (hop.next.node.data.kind === "firewall")
+    if (
+      hop.next.node.data.kind === "firewall" &&
+      hop.next.node.id === target.node.id
+    )
       return failure(
-        `${hop.next.node.data.hostname} : les politiques de pare-feu propriétaires ne sont pas simulées.`,
+        `${hop.next.node.data.hostname} : accès local au pare-feu non simulé.`,
       );
     if (!aclAllows(hop.next, start.address, target.address))
       return failure(
@@ -438,9 +516,10 @@ export function simulatePing(
         message:
           "La simulation logique de NAT n’est pas encore prise en charge.",
       };
-    const outward = walk(topology, all, source, target);
+    const acceptedFlows = new Set<string>();
+    const outward = walk(topology, all, source, target, acceptedFlows);
     if (!outward.reachable) return outward;
-    const back = walk(topology, all, target, source);
+    const back = walk(topology, all, target, source, acceptedFlows, true);
     if (!back.reachable)
       return { ...back, message: `Trajet retour : ${back.message}` };
     return {

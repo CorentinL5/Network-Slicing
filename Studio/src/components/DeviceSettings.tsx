@@ -4,6 +4,9 @@ import type { AccessList, Address, Device, Port } from "../network/model";
 import { ipv4ToNumber, numberToIpv4 } from "../network/model";
 import type { PlannedSubnet } from "../network/projects";
 import { poolForNetwork } from "../network/simulation";
+import { ServerSettings } from "./ServerSettings";
+import { FortiGateSettings } from "./FortiGateSettings";
+import { NetworkServicesSettings } from "./NetworkServicesSettings";
 import { vendors } from "../vendors";
 
 function Text({
@@ -141,6 +144,9 @@ export function DeviceSettings({
   const l2 = device.kind === "switch" || device.kind === "ap",
     cisco = device.vendor === "cisco",
     router = cisco && device.kind === "router";
+  const server = device.kind === "server" || device.kind === "nas";
+  const forti = device.vendor === "fortinet";
+  const routedServices = router || forti;
   const advanced = cisco && device.kind !== "pc";
   const updatePort = (patch: Partial<Port>) =>
     change({ ports: replace(device.ports, portIndex, { ...port, ...patch }) });
@@ -155,7 +161,7 @@ export function DeviceSettings({
   function assignSubnet(subnet: PlannedSubnet) {
     try {
       let candidate =
-        ipv4ToNumber(subnet.first) + (device.kind === "pc" ? 1 : 0);
+        ipv4ToNumber(subnet.first) + (device.kind === "pc" || server ? 1 : 0);
       const last = ipv4ToNumber(subnet.last);
       const used = new Set(occupied);
       while (
@@ -170,7 +176,7 @@ export function DeviceSettings({
         address: numberToIpv4(candidate),
         prefix: subnet.prefix,
         dhcp: false,
-        ...(device.kind === "pc" ? { gateway: subnet.first } : {}),
+        ...(device.kind === "pc" || server ? { gateway: subnet.first } : {}),
       });
       setAssignmentError("");
     } catch (e) {
@@ -194,6 +200,10 @@ export function DeviceSettings({
       {l2 && (
         <section>
           <h3>VLAN</h3>
+          <p className="field-help">
+            Séparez les utilisateurs, invités et services en réseaux distincts.
+            Attribuez ensuite les VLAN aux ports.
+          </p>
           {vlans.map((v, i) => (
             <div className="vlan-row" key={i}>
               <input
@@ -242,6 +252,39 @@ export function DeviceSettings({
       {device.kind === "ap" && (
         <section>
           <h3>Réseaux Wi-Fi</h3>
+          <p className="field-help">
+            Un SSID est le nom du Wi-Fi. Choisissez un VLAN, une
+            authentification, et isolez les invités.
+          </p>
+          <Check
+            label="Adresse de gestion fixe"
+            value={!!device.management}
+            change={(enabled) =>
+              change({
+                management: enabled
+                  ? { address: "", prefix: 24, gateway: "" }
+                  : undefined,
+              })
+            }
+          />
+          {device.management && (
+            <>
+              <AddressFields
+                label="IP de gestion"
+                value={device.management}
+                change={(value) =>
+                  change({ management: { ...device.management!, ...value } })
+                }
+              />
+              <Text
+                label="Passerelle de gestion"
+                value={device.management.gateway}
+                change={(gateway) =>
+                  change({ management: { ...device.management!, gateway } })
+                }
+              />
+            </>
+          )}
           {(device.ssids ?? []).map((ssid, index) => (
             <div key={index} className="settings-card">
               <div className="card-title">
@@ -286,6 +329,55 @@ export function DeviceSettings({
                   ))}
                 </select>
               </label>
+              <label>
+                Sécurité Wi-Fi
+                <select
+                  value={ssid.security ?? "wpa2-personal"}
+                  onChange={(e) =>
+                    change({
+                      ssids: replace(device.ssids ?? [], index, {
+                        ...ssid,
+                        security: e.target.value as typeof ssid.security,
+                      }),
+                    })
+                  }
+                >
+                  <option value="wpa2-personal">WPA2 personnel</option>
+                  <option value="wpa3-personal">WPA3 personnel</option>
+                  <option value="wpa2-enterprise">
+                    WPA2 entreprise (RADIUS)
+                  </option>
+                  <option value="wpa3-enterprise">
+                    WPA3 entreprise (RADIUS)
+                  </option>
+                </select>
+              </label>
+              {ssid.security?.endsWith("enterprise") && (
+                <Text
+                  label="Adresse du serveur RADIUS"
+                  value={ssid.radius ?? ""}
+                  change={(radius) =>
+                    change({
+                      ssids: replace(device.ssids ?? [], index, {
+                        ...ssid,
+                        radius,
+                      }),
+                    })
+                  }
+                />
+              )}
+              <Check
+                label="Wi-Fi invité isolé"
+                value={!!ssid.guest}
+                change={(guest) =>
+                  change({
+                    ssids: replace(device.ssids ?? [], index, {
+                      ...ssid,
+                      guest,
+                    }),
+                  })
+                }
+              />
             </div>
           ))}
           <Add
@@ -294,7 +386,11 @@ export function DeviceSettings({
               change({
                 ssids: [
                   ...(device.ssids ?? []),
-                  { name: `WiFi${(device.ssids?.length ?? 0) + 1}`, vlan: 1 },
+                  {
+                    name: `WiFi${(device.ssids?.length ?? 0) + 1}`,
+                    vlan: 1,
+                    security: "wpa2-personal",
+                  },
                 ],
               })
             }
@@ -304,6 +400,10 @@ export function DeviceSettings({
       {port && (
         <section>
           <h3>Interfaces</h3>
+          <p className="field-help">
+            Chaque port relie un équipement. Configurez son adresse ou son VLAN
+            selon son rôle.
+          </p>
           <label>
             Port
             <select
@@ -357,6 +457,25 @@ export function DeviceSettings({
                   placeholder="1,10,20"
                 />
               )}
+              {port.mode === "trunk" &&
+                ["cisco", "unifi", "omada"].includes(device.vendor) && (
+                  <label>
+                    VLAN natif (trafic non marqué)
+                    <select
+                      value={port.nativeVlan ?? 1}
+                      onChange={(e) =>
+                        updatePort({ nativeVlan: Number(e.target.value) })
+                      }
+                    >
+                      <option value={1}>1 — Default</option>
+                      {vlans.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.id} — {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               {advanced && (
                 <Check
                   label="PortFast"
@@ -407,7 +526,7 @@ export function DeviceSettings({
                   {assignmentError}
                 </p>
               )}
-              {device.kind === "pc" && (
+              {(device.kind === "pc" || server) && (
                 <Text
                   label="Passerelle IPv4"
                   value={port.gateway ?? ""}
@@ -422,6 +541,14 @@ export function DeviceSettings({
                   placeholder="2001:db8::1/64"
                 />
               )}
+              {router && (
+                <Text
+                  label="Relais DHCP vers le serveur (facultatif)"
+                  value={port.dhcpRelay ?? ""}
+                  change={(dhcpRelay) => updatePort({ dhcpRelay })}
+                  placeholder="10.1.10.5"
+                />
+              )}
             </>
           )}
           <Check
@@ -429,6 +556,25 @@ export function DeviceSettings({
             value={port.enabled}
             change={(enabled) => updatePort({ enabled })}
           />
+          {forti && (
+            <>
+              <Check
+                label="Participer à OSPF sur cette interface"
+                value={port.ospfArea !== undefined}
+                change={(enabled) =>
+                  updatePort({ ospfArea: enabled ? 0 : undefined })
+                }
+              />
+              {port.ospfArea !== undefined && (
+                <Num
+                  label="Aire OSPF"
+                  value={port.ospfArea}
+                  change={(ospfArea) => updatePort({ ospfArea })}
+                  max={4294967295}
+                />
+              )}
+            </>
+          )}
           {router && (
             <>
               <details>
@@ -543,58 +689,69 @@ export function DeviceSettings({
           )}
         </section>
       )}
-      {router && (
+      {(routedServices || server) && (
         <section>
           <h3>Services réseau</h3>
-          <details>
-            <summary>Routes statiques ({routes.length})</summary>
-            {routes.map((route, i) => (
-              <div className="settings-card" key={i}>
-                <div className="card-title">
-                  Route {i + 1}
-                  <Remove
-                    label="Supprimer route"
-                    action={() => change({ routes: remove(routes, i) })}
+          {routedServices && (
+            <details>
+              <summary>Routes statiques ({routes.length})</summary>
+              <p className="field-help">
+                Indiquez le réseau distant et l'adresse IP de la passerelle
+                suivante. 0.0.0.0/0 est la route par défaut.
+              </p>
+              {routes.map((route, i) => (
+                <div className="settings-card" key={i}>
+                  <div className="card-title">
+                    Route {i + 1}
+                    <Remove
+                      label="Supprimer route"
+                      action={() => change({ routes: remove(routes, i) })}
+                    />
+                  </div>
+                  <AddressFields
+                    label="Réseau destination"
+                    value={{ address: route.network, prefix: route.prefix }}
+                    change={(v) =>
+                      change({
+                        routes: replace(routes, i, {
+                          ...route,
+                          network: v.address,
+                          prefix: v.prefix,
+                        }),
+                      })
+                    }
+                  />
+                  <Text
+                    label="Prochain saut"
+                    value={route.nextHop}
+                    change={(nextHop) =>
+                      change({
+                        routes: replace(routes, i, { ...route, nextHop }),
+                      })
+                    }
                   />
                 </div>
-                <AddressFields
-                  label="Réseau destination"
-                  value={{ address: route.network, prefix: route.prefix }}
-                  change={(v) =>
-                    change({
-                      routes: replace(routes, i, {
-                        ...route,
-                        network: v.address,
-                        prefix: v.prefix,
-                      }),
-                    })
-                  }
-                />
-                <Text
-                  label="Prochain saut"
-                  value={route.nextHop}
-                  change={(nextHop) =>
-                    change({
-                      routes: replace(routes, i, { ...route, nextHop }),
-                    })
-                  }
-                />
-              </div>
-            ))}
-            <Add
-              label="Ajouter une route"
-              action={() =>
-                change({
-                  routes: [
-                    ...routes,
-                    { network: "0.0.0.0", prefix: 0, nextHop: "" },
-                  ],
-                })
-              }
-            />
-          </details>
+              ))}
+              <Add
+                label="Ajouter une route"
+                action={() =>
+                  change({
+                    routes: [
+                      ...routes,
+                      { network: "0.0.0.0", prefix: 0, nextHop: "" },
+                    ],
+                  })
+                }
+              />
+            </details>
+          )}
           <details>
             <summary>DHCP ({pools.length} pools)</summary>
+            <p className="field-help">
+              Distribuez automatiquement les adresses. Réservez les adresses
+              fixes des serveurs, de la passerelle et des équipements de gestion
+              hors de la plage.
+            </p>
             {pools.map((pool, i) => (
               <div className="settings-card" key={i}>
                 <div className="card-title">
@@ -699,211 +856,240 @@ export function DeviceSettings({
               </label>
             )}
           </details>
-          <details>
-            <summary>OSPF</summary>
-            <Check
-              label="Activer OSPF"
-              value={!!device.ospf}
-              change={(enabled) =>
-                change({
-                  ospf: enabled
-                    ? { process: 1, routerId: "1.1.1.1" }
-                    : undefined,
-                })
-              }
-            />
-            {device.ospf && (
-              <>
-                <Num
-                  label="Processus"
-                  value={device.ospf.process}
-                  change={(process) =>
-                    change({ ospf: { ...device.ospf!, process } })
-                  }
-                  min={1}
-                  max={65535}
-                />
-                <Text
-                  label="Router ID"
-                  value={device.ospf.routerId}
-                  change={(routerId) =>
-                    change({ ospf: { ...device.ospf!, routerId } })
-                  }
-                />
-              </>
-            )}
-          </details>
-          <details>
-            <summary>ACL ({acls.length})</summary>
-            {acls.map((acl, i) => (
-              <div className="settings-card" key={i}>
-                <div className="card-title">
-                  ACL {i + 1}
-                  <Remove
-                    label="Supprimer ACL"
-                    action={() => change({ acls: remove(acls, i) })}
+          {routedServices && (
+            <details>
+              <summary>OSPF</summary>
+              <p className="field-help">
+                Les routeurs apprennent automatiquement les réseaux. Activez
+                OSPF et choisissez ensuite les interfaces participantes.
+              </p>
+              <Check
+                label="Activer OSPF"
+                value={!!device.ospf}
+                change={(enabled) =>
+                  change({
+                    ospf: enabled
+                      ? { process: 1, routerId: "1.1.1.1" }
+                      : undefined,
+                  })
+                }
+              />
+              {device.ospf && (
+                <>
+                  <Num
+                    label="Processus"
+                    value={device.ospf.process}
+                    change={(process) =>
+                      change({ ospf: { ...device.ospf!, process } })
+                    }
+                    min={1}
+                    max={65535}
                   />
-                </div>
-                <Text
-                  label="Nom ACL"
-                  value={acl.name}
-                  change={(name) => updateAcl(i, { ...acl, name })}
-                />
-                {acl.rules.map((rule, j) => (
-                  <div className="settings-card" key={j}>
+                  <Text
+                    label="Router ID"
+                    value={device.ospf.routerId}
+                    change={(routerId) =>
+                      change({ ospf: { ...device.ospf!, routerId } })
+                    }
+                  />
+                </>
+              )}
+            </details>
+          )}
+          {router && (
+            <>
+              <details>
+                <summary>ACL ({acls.length})</summary>
+                <p className="field-help">
+                  Une ACL autorise ou refuse les paquets en fonction des règles,
+                  dans l’ordre défini.
+                </p>
+                {acls.map((acl, i) => (
+                  <div className="settings-card" key={i}>
                     <div className="card-title">
-                      Règle {j + 1}
+                      ACL {i + 1}
                       <Remove
-                        label="Supprimer règle"
-                        action={() =>
-                          updateAcl(i, { ...acl, rules: remove(acl.rules, j) })
-                        }
+                        label="Supprimer ACL"
+                        action={() => change({ acls: remove(acls, i) })}
                       />
                     </div>
-                    <label>
-                      Action
-                      <select
-                        value={rule.action}
-                        onChange={(e) =>
-                          updateAcl(i, {
-                            ...acl,
-                            rules: replace(acl.rules, j, {
-                              ...rule,
-                              action: e.target.value as typeof rule.action,
-                            }),
-                          })
-                        }
-                      >
-                        <option value="permit">Permit</option>
-                        <option value="deny">Deny</option>
-                      </select>
-                    </label>
-                    <label>
-                      Protocole
-                      <select
-                        value={rule.protocol}
-                        onChange={(e) =>
-                          updateAcl(i, {
-                            ...acl,
-                            rules: replace(acl.rules, j, {
-                              ...rule,
-                              protocol: e.target.value as typeof rule.protocol,
-                            }),
-                          })
-                        }
-                      >
-                        <option value="ip">IP</option>
-                        <option value="icmp">ICMP</option>
-                      </select>
-                    </label>
-                    <AddressFields
-                      label="Source"
-                      value={rule.source}
-                      change={(source) =>
-                        updateAcl(i, {
-                          ...acl,
-                          rules: replace(acl.rules, j, { ...rule, source }),
-                        })
-                      }
+                    <Text
+                      label="Nom ACL"
+                      value={acl.name}
+                      change={(name) => updateAcl(i, { ...acl, name })}
                     />
-                    <AddressFields
-                      label="Destination"
-                      value={rule.destination}
-                      change={(destination) =>
+                    {acl.rules.map((rule, j) => (
+                      <div className="settings-card" key={j}>
+                        <div className="card-title">
+                          Règle {j + 1}
+                          <Remove
+                            label="Supprimer règle"
+                            action={() =>
+                              updateAcl(i, {
+                                ...acl,
+                                rules: remove(acl.rules, j),
+                              })
+                            }
+                          />
+                        </div>
+                        <label>
+                          Action
+                          <select
+                            value={rule.action}
+                            onChange={(e) =>
+                              updateAcl(i, {
+                                ...acl,
+                                rules: replace(acl.rules, j, {
+                                  ...rule,
+                                  action: e.target.value as typeof rule.action,
+                                }),
+                              })
+                            }
+                          >
+                            <option value="permit">Permit</option>
+                            <option value="deny">Deny</option>
+                          </select>
+                        </label>
+                        <label>
+                          Protocole
+                          <select
+                            value={rule.protocol}
+                            onChange={(e) =>
+                              updateAcl(i, {
+                                ...acl,
+                                rules: replace(acl.rules, j, {
+                                  ...rule,
+                                  protocol: e.target
+                                    .value as typeof rule.protocol,
+                                }),
+                              })
+                            }
+                          >
+                            <option value="ip">IP</option>
+                            <option value="icmp">ICMP</option>
+                          </select>
+                        </label>
+                        <AddressFields
+                          label="Source"
+                          value={rule.source}
+                          change={(source) =>
+                            updateAcl(i, {
+                              ...acl,
+                              rules: replace(acl.rules, j, { ...rule, source }),
+                            })
+                          }
+                        />
+                        <AddressFields
+                          label="Destination"
+                          value={rule.destination}
+                          change={(destination) =>
+                            updateAcl(i, {
+                              ...acl,
+                              rules: replace(acl.rules, j, {
+                                ...rule,
+                                destination,
+                              }),
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                    <Add
+                      label="Ajouter une règle"
+                      action={() =>
                         updateAcl(i, {
                           ...acl,
-                          rules: replace(acl.rules, j, {
-                            ...rule,
-                            destination,
-                          }),
+                          rules: [
+                            ...acl.rules,
+                            {
+                              action: "permit",
+                              protocol: "ip",
+                              source: { address: "0.0.0.0", prefix: 0 },
+                              destination: { address: "0.0.0.0", prefix: 0 },
+                            },
+                          ],
                         })
                       }
                     />
                   </div>
                 ))}
                 <Add
-                  label="Ajouter une règle"
+                  label="Ajouter une ACL"
                   action={() =>
-                    updateAcl(i, {
-                      ...acl,
-                      rules: [
-                        ...acl.rules,
-                        {
-                          action: "permit",
-                          protocol: "ip",
-                          source: { address: "0.0.0.0", prefix: 0 },
-                          destination: { address: "0.0.0.0", prefix: 0 },
-                        },
+                    change({
+                      acls: [
+                        ...acls,
+                        { name: `ACL${acls.length + 1}`, rules: [] },
                       ],
                     })
                   }
                 />
-              </div>
-            ))}
-            <Add
-              label="Ajouter une ACL"
-              action={() =>
-                change({
-                  acls: [...acls, { name: `ACL${acls.length + 1}`, rules: [] }],
-                })
-              }
-            />
-          </details>
-          <details>
-            <summary>NAT overload</summary>
-            <Check
-              label="Activer NAT"
-              value={!!device.nat}
-              change={(enabled) =>
-                change({
-                  nat: enabled
-                    ? {
-                        network: "192.168.10.0",
-                        prefix: 24,
-                        outside: device.ports[1]?.name ?? device.ports[0].name,
-                      }
-                    : undefined,
-                })
-              }
-            />
-            {device.nat && (
-              <>
-                <AddressFields
-                  label="Réseau interne"
-                  value={{
-                    address: device.nat.network,
-                    prefix: device.nat.prefix,
-                  }}
-                  change={(v) =>
+              </details>
+              <details>
+                <summary>NAT overload</summary>
+                <p className="field-help">
+                  Permet à plusieurs adresses privées de partager l’adresse IP
+                  de sortie. Définissez les rôles inside et outside des ports.
+                </p>
+                <Check
+                  label="Activer NAT"
+                  value={!!device.nat}
+                  change={(enabled) =>
                     change({
-                      nat: {
-                        ...device.nat!,
-                        network: v.address,
-                        prefix: v.prefix,
-                      },
+                      nat: enabled
+                        ? {
+                            network: "192.168.10.0",
+                            prefix: 24,
+                            outside:
+                              device.ports[1]?.name ?? device.ports[0].name,
+                          }
+                        : undefined,
                     })
                   }
                 />
-                <label>
-                  Interface externe
-                  <select
-                    value={device.nat.outside}
-                    onChange={(e) =>
-                      change({
-                        nat: { ...device.nat!, outside: e.target.value },
-                      })
-                    }
-                  >
-                    {device.ports.map((p) => (
-                      <option key={p.name}>{p.name}</option>
-                    ))}
-                  </select>
-                </label>
-              </>
-            )}
-          </details>
+                {device.nat && (
+                  <>
+                    <AddressFields
+                      label="Réseau interne"
+                      value={{
+                        address: device.nat.network,
+                        prefix: device.nat.prefix,
+                      }}
+                      change={(v) =>
+                        change({
+                          nat: {
+                            ...device.nat!,
+                            network: v.address,
+                            prefix: v.prefix,
+                          },
+                        })
+                      }
+                    />
+                    <label>
+                      Interface externe
+                      <select
+                        value={device.nat.outside}
+                        onChange={(e) =>
+                          change({
+                            nat: { ...device.nat!, outside: e.target.value },
+                          })
+                        }
+                      >
+                        {device.ports.map((p) => (
+                          <option key={p.name}>{p.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+              </details>
+            </>
+          )}
         </section>
       )}
+      {forti && <FortiGateSettings device={device} change={change} />}
+      {server && <ServerSettings device={device} change={change} />}
+      {advanced && <NetworkServicesSettings device={device} change={change} />}
       {cisco && l2 && (
         <section>
           <h3>Commutation avancée</h3>

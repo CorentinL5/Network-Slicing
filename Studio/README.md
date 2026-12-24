@@ -1,54 +1,65 @@
-# Network Studio 0.2
+# Network Studio v3 (0.3.0)
 
-Studio web de conception de réseaux IPv4/IPv6 et de génération de configurations multiconstructeur.
+Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
-## Démarrage local
+## Démarrage
 
-Node.js 24 est recommandé.
+[Ouvrir Network Studio](https://corentinl5.github.io/Network-Slicing/Studio/)
+
+Pour le développement local :
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Version publique : [Network Studio](https://corentinl5.github.io/Network-Slicing/Studio/).
+Node.js 24 est recommandé.
 
-## Utilisation
+## Guide pour débutants
 
-- Créez et nommez plusieurs projets. Importez ou exportez une topologie JSON. Les projets sont sauvegardés dans le navigateur, et les anciens exports restent compatibles.
-- Sélectionnez un constructeur et ajoutez un équipement par clic ou glisser-déposer. Reliez deux ports physiques libres. Le bouton Organiser dispose automatiquement les équipements.
-- Sélectionnez un équipement et configurez les interfaces, VLAN et services disponibles. Les couleurs des câbles correspondent aux VLAN access. Annulez et rétablissez les modifications de topologie.
-- Calculez les sous-réseaux VLSM nommés, enregistrez le plan d’adressage, exportez-le en CSV et attribuez une adresse disponible à une interface IPv4.
-- Simulez un ping, inspectez le diagnostic, affichez le chemin et consultez les baux DHCP simulés.
-- Générez les configurations, modifiez-les si nécessaire, téléchargez chaque fichier ou l’archive ZIP complète contenant les instructions et le projet JSON.
+1. Cliquez sur **Assistant** pour créer une maison, une entreprise, une école ou une infrastructure multisite. Choisissez les services nécessaires. L’assistant construit un exemple complet avec des plages d’adresses privées et des adresses WAN réservées à la documentation. Remplacez les valeurs WAN par celles de votre opérateur.
+2. Ajoutez ou glissez des équipements depuis le catalogue. Reliez deux ports physiques libres sur les représentations de façade. Les couleurs indiquent les VLAN, les liaisons intersites logiques utilisent des traits pointillés.
+3. Cliquez sur un équipement. La configuration s’ouvre dans une fenêtre contextuelle avec un mode guidé, un mode avancé, un onglet Comprendre et un onglet Vérifier.
+4. Cliquez sur **Sites** pour nommer vos sites, définir leurs réseaux et leurs liaisons WAN, Internet ou VPN. Sélectionnez un site pour filtrer la topologie. Les réseaux ne doivent pas se chevaucher.
+5. Cliquez sur **VLSM** pour calculer des plages, enregistrer le plan et attribuer des adresses aux interfaces ou aux pools DHCP.
+6. Ouvrez **Sécurité** pour diagnostiquer les configurations, rechercher une CVE par produit et version et analyser une configuration ou des sorties de commandes. Le texte importé dans l’analyse locale reste temporaire.
+7. Ouvrez **Simuler** pour vérifier logiquement un ping et consulter les baux DHCP. Le diagnostic indique ce qui bloque.
+8. Cliquez sur **Générer les scripts**. Prévisualisez les fichiers et téléchargez l’archive ZIP. Le fichier DEPLOIEMENT.md donne les étapes, VERIFICATION.md les commandes de contrôle, INVENTAIRE.md la liste des équipements et des réseaux et topologie.json permet de réimporter le projet.
 
-## Profils et capacités
+Les projets v1/v2 restent importables. Le stockage navigateur conserve les projets v3. Les secrets ne font pas partie des champs de configuration et les clés de secrets connues sont retirées des topologies importées. Après génération, saisissez les secrets directement sur l’équipement ou le serveur. Conservez une copie JSON avant de changer de navigateur.
 
-| Constructeur | Profil de départ | Sortie |
-|---|---|---|
-| Cisco | Catalyst L2 générique, C9200L-24T-4G, ISR générique, ISR 4331 | CLI IOS / IOS XE |
-| Ubiquiti | UniFi Network, switch L2 et AP | Instructions contrôleur |
-| Alcatel-Lucent | OmniSwitch AOS 8, switch L2 | CLI |
-| TP-Link | Omada, switch L2 et AP | Instructions contrôleur |
-| MikroTik | RouterOS 7, routeur IPv4 | CLI |
-| Fortinet | FortiOS 7, interfaces de pare-feu IPv4 | CLI |
-| Aruba | AOS-CX, switch L2 | CLI |
-| Juniper | Junos EX ELS, switch L2 | CLI |
-| Poste client | IPv4 statique ou DHCP | Instructions système |
+## Fonctionnalités et profils de départ
 
-Cisco prend en charge les VLAN access/trunk, les sous-interfaces 802.1Q, les routes statiques, DHCP, OSPF, ACL IPv4 entrantes, NAT overload, IPv6 statique, Rapid PVST+/PVST+ et EtherChannel LACP. Les autres profils prennent en charge leurs opérations de base explicitement documentées. Les profils L2 acceptent VLAN et ports access/trunk. Les AP UniFi et Omada produisent des instructions SSID et VLAN, sans simuler les clients Wi-Fi. Les générateurs rejettent les options non prises en charge.
+| Constructeur / système | Capacités disponibles |
+|---|---|
+| Cisco IOS / IOS XE | VLAN access/trunk, VLAN natif, sous-interfaces 802.1Q, DHCP et relais, statique, OSPF, BGP, ACL, NAT, IPv6 statique, VRRPv3, STP, LACP, NTP, Syslog, SNMPv3 guidé |
+| FortiGate FortiOS 7.4 | Ports IPv4 et rôles LAN/WAN/DMZ/gestion, objets, règles ordonnées avec refus final, NAT source, VIP, DHCP/relais DHCP, routes statiques, OSPF, NTP, Syslog, VPN IPsec et SNMPv3 guidés |
+| Windows Server 2022/2025 | Adresses IPv4, DHCP, DNS, forêt AD DS, installation NPS, clients et politique RADIUS guidés, NTP, instructions pour agent SNMPv3 et collecte de journaux |
+| Debian Linux / NAS générique | Fragments d’interfaces, DHCP, BIND DNS, FreeRADIUS, Chrony NTP, Net-SNMPv3, rsyslog et partage Samba NAS |
+| UniFi et Omada | Switch L2, AP, VLAN natif et marqués, SSID, WPA2/WPA3 personnel ou entreprise, RADIUS et isolation des invités. Instructions pour le contrôleur |
+| Aruba, Alcatel-Lucent, Juniper | Profils L2 et CLI VLAN access/trunk |
+| MikroTik RouterOS 7 | Profil routeur IPv4 |
+| Poste client | IPv4 statique ou DHCP, instructions de configuration |
 
-Les scripts sont destinés aux équipements neufs ou de laboratoire. Vérifiez le matériel, le nombre et le nom des interfaces et la version du système avant application. Aucun accès aux équipements réels n’est effectué depuis le studio. Les profils génériques doivent être adaptés au matériel exact. Les commandes et instructions ont des tests logiciels et des références documentaires, mais n’ont pas été validées sur du matériel physique.
+Chaque profil représente un équipement générique ou un modèle documenté (Cisco C9200L-24T-4G et ISR 4331). Les façades sont des illustrations fonctionnelles génériques. Vérifiez le matériel, le nombre et le nom des interfaces et la version du système avant application. Le catalogue ne constitue pas un inventaire exhaustif de tous les modèles et versions.
 
-## Simulation
+## Sécurité et CVE
 
-Le moteur simule logiquement la connectivité IPv4, les VLAN access/trunk avec VLAN natif 1, l’adressage, les routes statiques, le DHCP directement connecté, les ACL ICMP et une approximation OSPF intra-aire. Le test vérifie l’aller et le retour. Le moteur ne simule pas les trames réelles, STP, LACP, NAT, les connexions Wi-Fi, les règles de pare-feu propriétaires, IPv6 ou la convergence OSPF multi-aire. Les fonctions de configuration non simulées peuvent tout de même être générées pour Cisco. Un déploiement SSH/API reste une évolution future.
+Le centre de sécurité analyse les conflits IPv4, les plages de sites, les services, les liaisons intersites, les règles de pare-feu, la DMZ et les paramètres Wi-Fi. Il identifie également certains réglages à risque dans une configuration collée (Telnet, HTTP administratif, SNMP non protégé, règles trop larges). Ce contrôle local est un ensemble de règles de diagnostic, et non une certification de conformité ou un scan de vulnérabilités de l’équipement.
+
+La recherche CVE utilise l’API **NVD 2.0** en direct, sans clé API, et le dictionnaire CPE. Indiquez une version exacte, sélectionnez le CPE, puis vérifiez les CVE applicables. Les scores CVSS disponibles, références, date de consultation, résultats paginés et indicateurs CISA KEV fournis par NVD sont affichés. L’absence de résultat ne garantit pas la sécurité du matériel. Consultez les avis officiels du constructeur. Les limites de requêtes et pannes du service sont signalées. Les rapports CVE JSON et rapports d’audit Markdown sont exportables.
+
+## Simulation et déploiement
+
+Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directement joignable, ACL ICMP, OSPF intra-aire approximatif et règles ICMP FortiGate avec retour stateful. La simulation ne reproduit pas l’intégralité des protocoles réels. NAT, VIP, tunnels VPN, routage BGP, convergence multi-aire, IPv6, redondance STP/LACP/VRRP, Wi-Fi et trafic applicatif ne sont pas simulés. Le relais DHCP peut être configuré mais son trafic n’est pas simulé.
+
+Aucune connexion directe aux appareils n’est effectuée. Les configurations sont destinées au laboratoire. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La configuration automatique par SSH/API et la qualification sur matériel physique restent des évolutions ultérieures.
 
 ## Architecture
 
-- `src/network/` contient le modèle indépendant du constructeur, VLSM, validation, simulation, gestion des projets et archive de configurations.
-- `src/vendors/` contient les profils et les adaptateurs. Chaque adaptateur implémente `VendorAdapter`, déclare ses types d’équipements, peut optionnellement déclarer ses modèles et fournit les méthodes de création et de génération.
-- `src/components/DeviceSettings.tsx` contient le panneau de configuration. `src/App.tsx` intègre React Flow, projets, catalogue et dialogues.
+- `src/network/` : modèle, VLSM, validation, simulation, projets multisites, modèles de création, diagnostic, recherche CVE et archives.
+- `src/vendors/` : adaptateurs indépendants et profils matériels, générateurs Cisco/FortiGate/serveurs et autres constructeurs.
+- `src/components/` : assistants, formulaires, fenêtres de configuration, glossaire, gestion de sites et centre de sécurité.
 
 ## Vérification
 
@@ -58,18 +69,12 @@ npm run lint
 npm run build
 ```
 
-GitHub Actions exécute ces trois vérifications avant de publier le site sous `/Network-Slicing/Studio/`. La version JavaScript reste disponible sous `/Network-Slicing/JavaScript/`.
+GitHub Actions exécute les trois vérifications avant de publier le site sous `/Network-Slicing/Studio/`. La version JavaScript historique reste disponible sous `/Network-Slicing/JavaScript/`.
 
-## Références techniques
+## Références officielles
 
-- [Cisco VLAN IOS XE](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9200/software/release/17-9/configuration_guide/vlan/b_179_vlan_9200_cg.pdf)
-- [Cisco DHCP IOS XE](https://www.cisco.com/c/en/us/td/docs/routers/ios/config/17-x/ip-addressing/b-ip-addressing/m_config-dhcp-server-xe.html)
-- [Cisco 802.1Q](https://www.cisco.com/c/en/us/td/docs/routers/ios-xe/lan-wan/lan-wan/m_lnsw-conf-vlan-ieee.html)
-- [Cisco Catalyst 9200](https://www.cisco.com/c/en/us/products/collateral/switches/catalyst-9200-series-switches/nb-06-cat9200-architecture-cte-en.html)
-- [UniFi VLAN](https://help.ui.com/hc/en-us/articles/9761080275607-Creating-Virtual-Networks-VLANs)
-- [TP-Link Omada Controller](https://www.tp-link.com/us/user-guides/omada-sdn-software-controller/chapter-6-configure-and-monitor-omada-managed-devices.html)
-- [OmniSwitch AOS 8](https://www.al-enterprise.com/api/media/file/omniswitch-aos-release-810r4-network-configuration-user-guide-rev-a-en.pdf)
-- [MikroTik IP Addressing](https://help.mikrotik.com/docs/spaces/ROS/pages/328247/IP%20Addressing)
-- [FortiOS Basic Configuration](https://docs.fortinet.com/document/fortigate/7.4.0/administration-guide/777334/basic-configuration)
-- [Aruba AOS-CX L2](https://www.arubanetworks.com/techdocs/AOS-CX/10.10/PDF/l2_bridging_83xx-9300-10000.pdf)
-- [Junos ELS bridging](https://www.juniper.net/documentation/us/en/software/junos/multicast-l2/topics/topic-map/bridging-and-vlans.html)
+- [Cisco IOS XE VLAN](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9200/software/release/17-9/configuration_guide/vlan/b_179_vlan_9200_cg.pdf), [BGP](https://www.cisco.com/c/en/us/td/docs/routers/ios-xe/ip-routing/b-ip-routing/m_irg-basic-net-0.html), [VRRPv3](https://www.cisco.com/c/en/us/td/docs/routers/ios-xe/network-services/network-services/m_fhrp-vrrpv3-xe.html), [SNMPv3](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/snmp/configuration/xe-17-x/snmp-xe-17-book.pdf)
+- [FortiOS 7.4 DHCP](https://docs.fortinet.com/document/fortigate/7.4.0/cli-reference/59620/config-system-dhcp-server), [SNMPv3](https://docs.fortinet.com/document/fortigate/7.4.0/cli-reference/55620/config-system-snmp-user), [VPN](https://docs.fortinet.com/document/fortigate/7.4.11/administration-guide/806643/vpn-security-policies)
+- [Microsoft DHCP](https://learn.microsoft.com/en-us/windows-server/networking/technologies/dhcp/quickstart-install-configure-dhcp-server), [DNS](https://learn.microsoft.com/en-us/powershell/module/dnsserver/add-dnsserverprimaryzone), [AD DS](https://learn.microsoft.com/en-us/powershell/module/addsdeployment/install-addsforest), [NPS/RADIUS](https://learn.microsoft.com/en-us/windows-server/networking/technologies/nps/nps-radius-clients-configure)
+- [FreeRADIUS](https://wiki.freeradius.org/config/Clients), [UniFi VLAN](https://help.ui.com/hc/en-us/articles/9761080275607-Creating-Virtual-Networks-VLANs), [Omada Controller](https://www.tp-link.com/us/user-guides/omada-sdn-software-controller/chapter-6-configure-and-monitor-omada-managed-devices.html)
+- [NVD CVE API](https://nvd.nist.gov/developers/vulnerabilities), [NVD CPE API](https://nvd.nist.gov/developers/products), [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)

@@ -89,7 +89,11 @@ export function validateDhcp(device: Device) {
   }
 }
 export function ensureAdvancedSupport(device: Device) {
-  if (device.vendor === "cisco" || device.kind === "pc") return;
+  if (
+    ["cisco", "fortinet", "servers"].includes(device.vendor) ||
+    device.kind === "pc"
+  )
+    return;
   if (
     device.routes?.length ||
     device.dhcpPools?.length ||
@@ -98,6 +102,10 @@ export function ensureAdvancedSupport(device: Device) {
     device.nat ||
     device.stp ||
     device.bundles?.length ||
+    device.services ||
+    device.firewall ||
+    device.bgp ||
+    device.vrrp?.length ||
     device.ports.some(
       (port) =>
         port.subinterfaces?.length ||
@@ -106,7 +114,10 @@ export function ensureAdvancedSupport(device: Device) {
         port.aclIn ||
         port.natRole ||
         port.portfast ||
-        port.dhcp,
+        port.dhcp ||
+        port.dhcpRelay ||
+        (port.nativeVlan !== undefined &&
+          !["unifi", "omada"].includes(device.vendor)),
     )
   )
     throw new Error(

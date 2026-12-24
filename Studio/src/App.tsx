@@ -18,7 +18,6 @@ import {
 import {
   Activity,
   Cable,
-  ChevronRight,
   Code2,
   Download,
   FolderPlus,
@@ -36,6 +35,11 @@ import {
   Redo2,
   LayoutGrid,
   Search,
+  BookOpen,
+  ShieldCheck,
+  MapPin,
+  HardDrive,
+  WandSparkles,
 } from "lucide-react";
 import {
   createConfigurationArchive,
@@ -74,7 +78,13 @@ import {
   undoHistory,
   redoHistory,
 } from "./network/projects";
-import { DeviceSettings } from "./components/DeviceSettings";
+import { DeviceEditor } from "./components/DeviceEditor";
+import { Modal } from "./components/Modal";
+import { SiteManager } from "./components/SiteManager";
+import { ProjectWizard } from "./components/ProjectWizard";
+import { SecurityCenter } from "./components/SecurityCenter";
+import { TechnologyGuide } from "./components/TechnologyGuide";
+import { auditTopology, sitesOf, siteFor } from "./network/audit";
 import { vendors } from "./vendors";
 
 const kinds = {
@@ -83,6 +93,8 @@ const kinds = {
   pc: { name: "Poste client", icon: Monitor, prefix: "PC" },
   firewall: { name: "Pare-feu", icon: Shield, prefix: "FW" },
   ap: { name: "Point d’accès", icon: Wifi, prefix: "AP" },
+  server: { name: "Serveur", icon: Server, prefix: "SRV" },
+  nas: { name: "NAS", icon: HardDrive, prefix: "NAS" },
 };
 const storeKey = "network-slicing-studio-v2";
 const vlanColor = (id: number) => `hsl(${(id * 137.508) % 360} 58% 45%)`;
@@ -161,7 +173,22 @@ function DeviceNode({ data, selected }: NodeProps<NetworkNode>) {
             {kinds[data.kind].name} ·{" "}
             {data.model ?? vendors[data.vendor]?.name ?? data.vendor}
           </small>
+          {typeof data.siteLabel === "string" && (
+            <small className="device-site-label">{data.siteLabel}</small>
+          )}
         </div>
+      </div>
+      <div aria-hidden="true" className={`equipment-front ${data.kind}`}>
+        <span className="equipment-brand">
+          {data.kind === "pc"
+            ? "CLIENT"
+            : (vendors[data.vendor]?.name.split(" ")[0] ?? data.vendor)}
+        </span>
+        <div className="equipment-vents" />
+        <span className="equipment-status">
+          <i />
+          <i />
+        </span>
       </div>
       <div className="ports">
         {data.ports.map((p, i) => (
@@ -229,6 +256,7 @@ function App() {
     [error, setError] = useState(""),
     [storageError, setStorageError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [wizard, setWizard] = useState(false);
   const active =
     store.projects.find((p) => p.id === store.activeProjectId) ??
     store.projects[0];
@@ -320,6 +348,10 @@ function App() {
             <FolderPlus size={17} />
             <span>Nouveau</span>
           </button>
+          <button className="primary" onClick={() => setWizard(true)}>
+            <WandSparkles size={17} />
+            <span>Assistant</span>
+          </button>
           <button
             className="secondary"
             onClick={() => inputRef.current?.click()}
@@ -360,6 +392,20 @@ function App() {
         onSave={(topology) => updateProject(active.id, { topology })}
         onRename={(name) => updateProject(active.id, { name })}
       />
+      {wizard && (
+        <Modal
+          title="Créer mon réseau avec l’assistant"
+          close={() => setWizard(false)}
+          wide
+        >
+          <ProjectWizard
+            create={(project) => {
+              setStore((current) => addProject(current, project));
+              setWizard(false);
+            }}
+          />
+        </Modal>
+      )}
       <footer>
         <span>
           <span className="green-dot" />{" "}
@@ -399,6 +445,10 @@ function Workspace({
     [configIndex, setConfigIndex] = useState(0),
     [error, setError] = useState(""),
     [copied, setCopied] = useState(false);
+  const [panel, setPanel] = useState<
+    "device" | "sites" | "security" | "guide" | null
+  >(null);
+  const [siteFilter, setSiteFilter] = useState("all");
   const [base, setBase] = useState("192.168.1.0"),
     [prefix, setPrefix] = useState(24),
     [groups, setGroups] = useState("USERS:100, VOICE:50, IOT:20"),
@@ -409,6 +459,10 @@ function Workspace({
   const instance = useRef<ReactFlowInstance<NetworkNode, Edge> | null>(null);
   const selected = topology.nodes.find((n) => n.id === selectedId);
   const { nodes, edges } = topology;
+  const sites = sitesOf(topology);
+  const visibleSite = sites.some((site) => site.id === siteFilter)
+    ? siteFilter
+    : "all";
   function render(next: Topology) {
     ref.current = next;
     setTopology(next);
@@ -432,6 +486,7 @@ function Workspace({
     render(updated.present);
     onSave(updated.present);
     setSelectedId(null);
+    setPanel(null);
     setPlan(updated.present.plan ?? []);
     setSimulation(null);
   }
@@ -445,6 +500,13 @@ function Workspace({
         edges: current.edges.filter(
           (e) => ids.has(e.source) && ids.has(e.target),
         ),
+        ...(current.siteLinks
+          ? {
+              siteLinks: current.siteLinks.filter(
+                (link) => ids.has(link.source) && ids.has(link.target),
+              ),
+            }
+          : {}),
       };
     if (
       changes
@@ -493,8 +555,10 @@ function Workspace({
       vendor,
       profile,
     );
+    node.data.siteId = visibleSite !== "all" ? visibleSite : sites[0].id;
     save({ ...current, nodes: [...current.nodes, node] });
     setSelectedId(node.id);
+    setPanel("device");
     setError("");
   }
   function drop(event: DragEvent) {
@@ -558,13 +622,14 @@ function Workspace({
     });
   }
   function updateDevice(patch: Partial<Device>) {
+    if (selectedId) updateDeviceById(selectedId, patch);
+  }
+  function updateDeviceById(id: string, patch: Partial<Device>) {
     const current = ref.current;
     save({
       ...current,
       nodes: current.nodes.map((node) =>
-        node.id === selectedId
-          ? { ...node, data: { ...node.data, ...patch } }
-          : node,
+        node.id === id ? { ...node, data: { ...node.data, ...patch } } : node,
       ),
     });
   }
@@ -576,10 +641,19 @@ function Workspace({
       edges: current.edges.filter(
         (e) => e.source !== selectedId && e.target !== selectedId,
       ),
+      ...(current.siteLinks
+        ? {
+            siteLinks: current.siteLinks.filter(
+              (l) => l.source !== selectedId && l.target !== selectedId,
+            ),
+          }
+        : {}),
     });
     setSelectedId(null);
+    setPanel(null);
   }
   function open(which: typeof dialog) {
+    setPanel(null);
     setDialog(which);
     setError("");
     setSimulation(null);
@@ -645,6 +719,29 @@ function Workspace({
       (v) => vendorFilter === "all" || v.id === vendorFilter,
     ),
     endpoints = nodes.filter((n) => !["switch", "ap"].includes(n.data.kind));
+  const auditCount = auditTopology(topology).filter(
+    (item) => item.severity !== "info",
+  ).length;
+  const visible = (id: string) =>
+    visibleSite === "all" ||
+    nodes.some(
+      (n) => n.id === id && siteFor(topology, n.data).id === visibleSite,
+    );
+  const displayedNodes = nodes.map((node) => ({
+    ...node,
+    hidden: !visible(node.id),
+    data: {
+      ...node.data,
+      ...(sites.length > 1
+        ? { siteLabel: siteFor(topology, node.data).name }
+        : {}),
+    },
+  }));
+  function showPanel(next: typeof panel) {
+    setDialog(null);
+    setPanel(next);
+    setError("");
+  }
   const coloredEdges = edges.map((edge) => {
     const a = nodes
         .find((n) => n.id === edge.source)
@@ -664,6 +761,7 @@ function Workspace({
       );
     return {
       ...edge,
+      hidden: !visible(edge.source) || !visible(edge.target),
       label: effective
         ? `VLAN ${effective.vlan}`
         : a?.mode === "trunk" || b?.mode === "trunk"
@@ -682,9 +780,21 @@ function Workspace({
       },
     };
   });
+  const logicalEdges: Edge[] = (topology.siteLinks ?? []).map((link) => ({
+    id: `logical-${link.id}`,
+    source: link.source,
+    target: link.target,
+    sourceHandle: nodes.find((n) => n.id === link.source)?.data.ports[0]?.name,
+    targetHandle: nodes.find((n) => n.id === link.target)?.data.ports[0]?.name,
+    label: link.transport.toUpperCase() + " · logique",
+    hidden: !visible(link.source) || !visible(link.target),
+    selectable: false,
+    deletable: false,
+    style: { stroke: "#7b66b2", strokeDasharray: "8 5", strokeWidth: 3 },
+  }));
   return (
     <>
-      <div className="workspace">
+      <div className="workspace workspace-popup">
         <aside className="catalog">
           <div className="panel-heading">
             <h2>Équipements</h2>
@@ -793,7 +903,8 @@ function Workspace({
               />
               <p>
                 {nodes.length} équipements · {edges.length} liaisons ·{" "}
-                {topology.plan?.length ?? 0} sous-réseaux
+                {topology.plan?.length ?? 0} sous-réseaux · {sites.length}{" "}
+                site(s)
               </p>
             </div>
             <span className="saved">
@@ -801,6 +912,41 @@ function Workspace({
             </span>
           </div>
           <div className="canvas-tools">
+            <label className="site-select">
+              <span className="sr-only">Vue du site</span>
+              <select
+                aria-label="Vue du site"
+                value={visibleSite}
+                onChange={(e) => {
+                  setSiteFilter(e.target.value);
+                  setSelectedId(null);
+                  setTimeout(
+                    () => void instance.current?.fitView({ padding: 0.15 }),
+                    50,
+                  );
+                }}
+              >
+                <option value="all">Tous les sites</option>
+                {sites.map((site) => (
+                  <option key={site.id} value={site.id}>
+                    {site.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="secondary" onClick={() => showPanel("sites")}>
+              <MapPin size={17} />
+              <span>Sites</span>
+            </button>
+            <button className="secondary" onClick={() => showPanel("guide")}>
+              <BookOpen size={17} />
+              <span>Guide</span>
+            </button>
+            <button className="secondary" onClick={() => showPanel("security")}>
+              <ShieldCheck size={17} />
+              <span>Sécurité</span>
+              {auditCount > 0 && <b className="issue-count">{auditCount}</b>}
+            </button>
             <button
               className="secondary"
               title="Annuler"
@@ -863,8 +1009,8 @@ function Workspace({
             onDrop={drop}
           >
             <ReactFlow<NetworkNode, Edge>
-              nodes={nodes}
-              edges={coloredEdges}
+              nodes={displayedNodes}
+              edges={[...coloredEdges, ...logicalEdges]}
               nodeTypes={nodeTypes}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
@@ -873,7 +1019,7 @@ function Workspace({
               connectionMode={ConnectionMode.Loose}
               onNodeClick={(_, node) => {
                 setSelectedId(node.id);
-                setError("");
+                showPanel("device");
               }}
               onPaneClick={() => setSelectedId(null)}
               onInit={(flow) => {
@@ -904,33 +1050,58 @@ function Workspace({
             </div>
           )}
         </main>
-        <aside className="inspector">
-          <div className="panel-heading">
-            <h2>Configuration</h2>
-            <span className="muted">Propriétés de l’équipement</span>
-          </div>
-          {selected ? (
-            <DeviceSettings
-              key={selected.id}
-              device={selected.data}
-              plan={topology.plan ?? []}
-              occupied={nodes.flatMap((node) =>
-                node.data.ports.flatMap((port) => [
-                  port.address,
-                  ...(port.subinterfaces ?? []).map((sub) => sub.address),
-                ]),
-              )}
-              change={updateDevice}
-              onRemove={removeDevice}
-            />
-          ) : (
-            <div className="empty">
-              <ChevronRight size={26} />
-              <p>Sélectionnez un équipement pour modifier ses propriétés.</p>
-            </div>
-          )}
-        </aside>
       </div>
+      {panel === "device" && selected && (
+        <Modal
+          title={`Configurer ${selected.data.hostname}`}
+          close={() => setPanel(null)}
+          wide
+        >
+          <DeviceEditor
+            key={selected.id}
+            device={selected.data}
+            sites={sites}
+            siteId={siteFor(topology, selected.data).id}
+            plan={topology.plan ?? []}
+            occupied={nodes.flatMap((node) => [
+              node.data.management?.address ?? "",
+              ...node.data.ports.flatMap((port) => [
+                port.address,
+                ...(port.subinterfaces ?? []).map((sub) => sub.address),
+              ]),
+            ])}
+            change={updateDevice}
+            onRemove={removeDevice}
+          />
+        </Modal>
+      )}
+      {panel === "sites" && (
+        <Modal title="Gestion multisite" close={() => setPanel(null)} wide>
+          <SiteManager topology={topology} change={save} />
+        </Modal>
+      )}
+      {panel === "security" && (
+        <Modal
+          title="Centre de sécurité et vérifications"
+          close={() => setPanel(null)}
+          wide
+        >
+          <SecurityCenter
+            topology={topology}
+            onUpdate={updateDeviceById}
+            download={download}
+          />
+        </Modal>
+      )}
+      {panel === "guide" && (
+        <Modal
+          title="Guide réseau pour débutants"
+          close={() => setPanel(null)}
+          wide
+        >
+          <TechnologyGuide />
+        </Modal>
+      )}
       {dialog && (
         <div className="overlay" onClick={() => open(null)}>
           <div
@@ -1205,8 +1376,9 @@ function Workspace({
                 ))}
                 <p className="muted">
                   Simulation logique IPv4 : VLAN, sous-réseaux, routes
-                  statiques, DHCP, ACL et OSPF intra-aire. Le NAT, IPv6 et les
-                  protocoles de niveau 2 ne sont pas simulés.
+                  statiques, DHCP local, ACL, filtrage ICMP FortiGate et OSPF
+                  intra-aire. Les tunnels VPN, NAT, BGP, IPv6 et protocoles de
+                  redondance ne sont pas simulés.
                 </p>
               </>
             )}

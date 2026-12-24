@@ -110,13 +110,29 @@ function switchLines(p: Port, vlanIds: Set<number>) {
     throw new Error(`${p.name} : VLAN autorisés invalides.`);
   if (p.portfast)
     throw new Error("PortFast est réservé aux ports access de ce profil.");
+  if (
+    p.nativeVlan !== undefined &&
+    (!vlanIds.has(p.nativeVlan) || !allowed.includes(String(p.nativeVlan)))
+  )
+    throw new Error("Le VLAN natif doit être défini et autorisé sur le trunk.");
   return [
     " switchport mode trunk",
+    ...(p.nativeVlan !== undefined
+      ? [` switchport trunk native vlan ${p.nativeVlan}`]
+      : []),
     ` switchport trunk allowed vlan ${[...new Set(allowed)].join(",")}`,
   ];
 }
 function routerLines(device: Device, p: Port) {
   const lines: string[] = [];
+  if (p.dhcpRelay) {
+    ipv4ToNumber(p.dhcpRelay);
+    if (!p.address || p.subinterfaces?.length)
+      throw new Error(
+        "Le relais DHCP requiert une interface IPv4 physique configurée.",
+      );
+    lines.push(` ip helper-address ${p.dhcpRelay}`);
+  }
   if (p.address) {
     validateHost(p.address, p.prefix);
     lines.push(` ip address ${p.address} ${subnetMask(p.prefix)}`);
@@ -164,6 +180,47 @@ function generate(device: Device) {
   if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(device.hostname))
     throw new Error("Nom d’équipement invalide.");
   const lines = ["enable", "configure terminal", `hostname ${device.hostname}`];
+  const guidance = [
+    "Vérifiez le modèle et la version IOS XE puis sauvegardez la configuration existante. Exécutez les commandes en laboratoire via la console. Confirmez la copie de la configuration lorsque demandé. Vérifiez show running-config et show interfaces.",
+  ];
+  if (
+    device.firewall ||
+    device.services?.ad ||
+    device.services?.dns ||
+    device.services?.radius ||
+    device.services?.dhcp ||
+    device.services?.os
+  )
+    throw new Error(
+      "Ce profil Cisco ne prend pas en charge les services serveur ou les politiques FortiGate.",
+    );
+  if (device.services?.ntp)
+    for (const server of device.services.ntp.servers) {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(server))
+        throw new Error("Serveur NTP invalide.");
+      lines.push(`ntp server ${server}`);
+    }
+  if (device.services?.syslog) {
+    ipv4ToNumber(device.services.syslog.destination);
+    lines.push(`logging host ${device.services.syslog.destination}`);
+  }
+  if (device.services?.snmp) {
+    const { manager, username } = device.services.snmp;
+    ipv4ToNumber(manager);
+    if (!validIdentifier(username))
+      throw new Error("Utilisateur SNMPv3 invalide.");
+    if (device.acls?.some((a) => a.name === "NS_SNMP"))
+      throw new Error("Le nom NS_SNMP est réservé au profil SNMP.");
+    lines.push(
+      "ip access-list standard NS_SNMP",
+      ` permit host ${manager}`,
+      " exit",
+      "snmp-server group NS_MONITOR v3 priv access NS_SNMP",
+    );
+    guidance.push(
+      `SNMPv3 : créez localement l’utilisateur ${username} dans NS_MONITOR avec auth SHA et priv AES, via la commande snmp-server user adaptée à la version. Saisissez des secrets distincts sur l’équipement, sans les enregistrer dans Network Studio. Vérifiez show snmp user et un test SNMPv3 depuis ${manager}.`,
+    );
+  }
   const vlanIds = new Set([1]);
   const isSwitch = device.kind === "switch";
   if (isSwitch) {
@@ -173,6 +230,8 @@ function generate(device: Device) {
       device.ospf ||
       device.acls?.length ||
       device.nat ||
+      device.bgp ||
+      device.vrrp?.length ||
       device.ports.some(
         (p) =>
           p.address ||
@@ -181,7 +240,8 @@ function generate(device: Device) {
           p.dhcp ||
           p.aclIn ||
           p.natRole ||
-          p.ospfArea !== undefined,
+          p.ospfArea !== undefined ||
+          p.dhcpRelay,
       )
     )
       throw new Error(
@@ -203,6 +263,72 @@ function generate(device: Device) {
       lines.push(`spanning-tree mode ${device.stp}`);
     }
   } else {
+    if (device.bgp) {
+      const { asn, neighbors, networks } = device.bgp;
+      if (!Number.isInteger(asn) || asn < 1 || asn > 4294967295)
+        throw new Error("AS BGP invalide.");
+      const peers = new Set<string>();
+      lines.push(`router bgp ${asn}`);
+      for (const peer of neighbors) {
+        ipv4ToNumber(peer.address);
+        if (
+          peers.has(peer.address) ||
+          !Number.isInteger(peer.asn) ||
+          peer.asn < 1 ||
+          peer.asn > 4294967295
+        )
+          throw new Error("Voisin BGP invalide ou dupliqué.");
+        peers.add(peer.address);
+        lines.push(` neighbor ${peer.address} remote-as ${peer.asn}`);
+      }
+      for (const network of networks) {
+        validateNetwork(network.address, network.prefix);
+        lines.push(
+          ` network ${network.address} mask ${subnetMask(network.prefix)}`,
+        );
+      }
+      lines.push(" exit");
+      guidance.push(
+        "BGP : vérifiez la présence des préfixes annoncés dans la table de routage, la politique du pair et show ip bgp summary. Le studio ne simule pas BGP.",
+      );
+    }
+    if (device.vrrp?.length) {
+      lines.push("fhrp version vrrp v3");
+      const groups = new Set<string>();
+      for (const group of device.vrrp) {
+        const p = device.ports.find((p) => p.name === group.interface);
+        const key = `${group.interface}/${group.group}`;
+        if (
+          !p?.enabled ||
+          !p.address ||
+          !Number.isInteger(group.group) ||
+          group.group < 1 ||
+          group.group > 255 ||
+          !Number.isInteger(group.priority) ||
+          group.priority < 1 ||
+          group.priority > 254 ||
+          groups.has(key)
+        )
+          throw new Error("Groupe VRRP invalide.");
+        validateHost(group.virtualIp, p.prefix);
+        if (!contains(p, group.virtualIp) || group.virtualIp === p.address)
+          throw new Error(
+            "Adresse VRRP hors du réseau ou identique à l’interface.",
+          );
+        groups.add(key);
+        lines.push(
+          `interface ${p.name}`,
+          ` vrrp ${group.group} address-family ipv4`,
+          `  address ${group.virtualIp} primary`,
+          `  priority ${group.priority}`,
+          "  exit",
+          " exit",
+        );
+      }
+      guidance.push(
+        "VRRPv3 : configurez le même groupe et la même IP virtuelle sur les deux routeurs. Vérifiez show vrrp detail. Ne mélangez pas VRRPv2 et VRRPv3 sans vérifier la compatibilité.",
+      );
+    }
     if (device.stp || device.bundles?.length)
       throw new Error(
         "Le profil routeur ne prend pas en charge STP ou EtherChannel.",
@@ -378,8 +504,7 @@ function generate(device: Device) {
   return {
     filename: `${device.hostname}.txt`,
     text: lines.join("\n") + "\n",
-    instructions:
-      "Vérifiez le modèle et la version IOS XE puis exécutez les commandes en laboratoire via la console. Confirmez la copie de la configuration lorsque demandé. Vérifiez show running-config et show interfaces.",
+    instructions: guidance.join("\n\n"),
   };
 }
 export const ciscoAdapter: VendorAdapter = {
