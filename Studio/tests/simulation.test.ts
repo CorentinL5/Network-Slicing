@@ -185,3 +185,15 @@ test("Cisco switch emits STP/LACP and router emits IPv6 and NAT configuration", 
     /ip nat inside source list NS_NAT interface GigabitEthernet0\/0\/1 overload/,
   );
 });
+
+test("OSPF does not advertise an interface outside the selected area", () => {
+  const topology = routed();
+  for (const [i, node] of topology.nodes.slice(0, 2).entries()) {
+    node.data.ospf = {
+      process: 1,
+      routerId: `${i + 1}.${i + 1}.${i + 1}.${i + 1}`,
+    };
+    node.data.ports[1].ospfArea = 0;
+  }
+  assert.equal(simulatePing(topology, "PC1", "PC2").reachable, false);
+});

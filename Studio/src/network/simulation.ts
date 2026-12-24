@@ -315,23 +315,27 @@ function walk(
       const directly = own
         .filter((e) => contains(e, target.address))
         .sort((a, b) => b.prefix - a.prefix);
-      for (const out of directly) {
+      const route = (current.node.data.routes ?? [])
+        .filter((r) =>
+          contains({ address: r.network, prefix: r.prefix }, target.address),
+        )
+        .sort((a, b) => b.prefix - a.prefix)[0];
+      const useConnected =
+        directly.length > 0 && (!route || directly[0].prefix >= route.prefix);
+      for (const out of useConnected
+        ? directly.filter((e) => e.prefix === directly[0].prefix)
+        : []) {
         const next = peer(out, target.address);
         if (next) {
           hop = { endpoint: out, next };
           break;
         }
       }
-      if (!hop && directly.length)
+      if (!hop && useConnected)
         return failure(
           `${current.node.data.hostname} : destination inaccessible sur le réseau connecté.`,
         );
       if (!hop) {
-        const route = (current.node.data.routes ?? [])
-          .filter((r) =>
-            contains({ address: r.network, prefix: r.prefix }, target.address),
-          )
-          .sort((a, b) => b.prefix - a.prefix)[0];
         if (route) {
           for (const out of own) {
             const next = peer(out, route.nextHop);
@@ -340,6 +344,10 @@ function walk(
               break;
             }
           }
+          if (!hop)
+            return failure(
+              `${current.node.data.hostname} : prochain saut statique inaccessible.`,
+            );
         }
       }
       if (!hop && current.node.data.ospf) {
@@ -356,6 +364,8 @@ function walk(
               e.port.ospfArea === out.port.ospfArea &&
               e.address &&
               contains(out, e.address) &&
+              contains(e, out.address) &&
+              e.prefix === out.prefix &&
               !seen.has(e.node.id),
           )) {
             if (!linkPath(topology, out, remote)) continue;
@@ -364,7 +374,13 @@ function walk(
             const interfaces = all.filter(
               (e) => e.node.id === remote.node.id && e.address,
             );
-            if (interfaces.some((e) => contains(e, target.address))) {
+            if (
+              interfaces.some(
+                (e) =>
+                  e.port.ospfArea === out.port.ospfArea &&
+                  contains(e, target.address),
+              )
+            ) {
               hop = candidate;
               break;
             }
@@ -383,6 +399,10 @@ function walk(
     const link = linkPath(topology, hop.endpoint, hop.next);
     if (!link) return failure("Liaison de niveau 2 introuvable.");
     path = [...path, ...link.slice(1)];
+    if (hop.next.node.data.kind === "firewall")
+      return failure(
+        `${hop.next.node.data.hostname} : les politiques de pare-feu propriétaires ne sont pas simulées.`,
+      );
     if (!aclAllows(hop.next, start.address, target.address))
       return failure(
         `${hop.next.node.data.hostname} : paquet ICMP bloqué par une ACL.`,
@@ -451,7 +471,7 @@ export function poolForNetwork(
   prefix: number,
 ): DhcpPool {
   validateNetwork(address, prefix);
-  if (prefix > 29) throw new Error("Choisissez un réseau /29 ou plus grand.");
+  if (prefix > 30) throw new Error("Choisissez un réseau /30 ou plus grand.");
   const value = ipv4ToNumber(address);
   return {
     name,

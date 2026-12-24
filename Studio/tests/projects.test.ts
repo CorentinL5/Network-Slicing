@@ -134,3 +134,23 @@ test("new project starts with the supplied topology", () => {
   assert.equal(store.activeProjectId, "lab");
   assert.equal(store.projects[0].name, "Laboratoire");
 });
+
+test("saved address plans reject overlapping and malformed subnets", () => {
+  const entry = {
+    name: "USERS",
+    hosts: 10,
+    network: "10.0.0.0",
+    prefix: 28,
+    first: "10.0.0.1",
+    last: "10.0.0.14",
+    broadcast: "10.0.0.15",
+  };
+  const original = { ...topology(), plan: [entry] };
+  assert.deepEqual(readTopology(original).plan, [entry]);
+  assert.throws(() =>
+    readTopology({ ...original, plan: [entry, { ...entry, name: "Overlap" }] }),
+  );
+  assert.throws(() =>
+    readTopology({ ...original, plan: [{ ...entry, first: "10.0.0.0" }] }),
+  );
+});

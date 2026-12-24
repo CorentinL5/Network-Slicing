@@ -1,5 +1,6 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { Device, DeviceKind } from "./model.ts";
+import { ipv4ToNumber } from "./model.ts";
 
 export type NetworkNode = Node<Device, "device">;
 export interface PlannedSubnet {
@@ -285,6 +286,30 @@ export function readTopology(value: unknown): Topology {
     )
   )
     fail();
+  if (value.plan) {
+    const subnets = (value.plan as PlannedSubnet[])
+      .map((item) => {
+        const start = ipv4ToNumber(item.network),
+          size = 2 ** (32 - item.prefix);
+        if (
+          item.prefix > 30 ||
+          start % size !== 0 ||
+          item.hosts > size - 2 ||
+          ipv4ToNumber(item.first) !== start + 1 ||
+          ipv4ToNumber(item.last) !== start + size - 2 ||
+          ipv4ToNumber(item.broadcast) !== start + size - 1
+        )
+          fail();
+        return { start, end: start + size };
+      })
+      .sort((a, b) => a.start - b.start);
+    if (
+      subnets.some(
+        (item, index) => index > 0 && item.start < subnets[index - 1].end,
+      )
+    )
+      fail();
+  }
   return {
     nodes,
     edges,

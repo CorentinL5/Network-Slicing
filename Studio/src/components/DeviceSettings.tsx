@@ -3,6 +3,7 @@ import { Plus, X, Trash2 } from "lucide-react";
 import type { AccessList, Address, Device, Port } from "../network/model";
 import { ipv4ToNumber, numberToIpv4 } from "../network/model";
 import type { PlannedSubnet } from "../network/projects";
+import { poolForNetwork } from "../network/simulation";
 import { vendors } from "../vendors";
 
 function Text({
@@ -660,6 +661,43 @@ export function DeviceSettings({
                 })
               }
             />
+            {plan.length > 0 && (
+              <label>
+                Créer un pool depuis le plan
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (!e.target.value) return;
+                    try {
+                      const subnet = plan[Number(e.target.value) - 1];
+                      let index = pools.length + 1;
+                      while (pools.some((p) => p.name === `POOL${index}`))
+                        index++;
+                      change({
+                        dhcpPools: [
+                          ...pools,
+                          poolForNetwork(
+                            `POOL${index}`,
+                            subnet.network,
+                            subnet.prefix,
+                          ),
+                        ],
+                      });
+                      setAssignmentError("");
+                    } catch (error) {
+                      setAssignmentError((error as Error).message);
+                    }
+                  }}
+                >
+                  <option value="">Sélectionner un sous-réseau</option>
+                  {plan.map((subnet, index) => (
+                    <option key={subnet.network} value={index + 1}>
+                      {subnet.name} · {subnet.network}/{subnet.prefix}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </details>
           <details>
             <summary>OSPF</summary>
