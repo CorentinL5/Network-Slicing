@@ -1,4 +1,5 @@
 import type { Device, DeviceKind, VendorAdapter } from "../network/model.ts";
+import { hasValidGenericPorts } from "../network/portLayouts.ts";
 
 export type Capability =
   | "ipv4"
@@ -292,6 +293,19 @@ export function assessDeviceCompatibility(
       messages: [
         "Profil déclaré. Vérifiez la version et les fonctions sur le matériel cible.",
       ],
+    };
+  }
+  if (hasValidGenericPorts(device) && profiles.length) {
+    const generic = profiles.find((entry) => !entry.declaredProfile) ?? {
+      ...profiles[0],
+      profileId: undefined,
+      declaredProfile: false,
+    };
+    return {
+      status: "generic",
+      versionStatus,
+      profile: { ...generic, name: device.model ?? generic.name, modelName: device.model },
+      messages: ["Profil générique. Vérifiez les ports et la version sur le matériel cible."],
     };
   }
   let generic = profiles.find((entry) => !entry.declaredProfile);

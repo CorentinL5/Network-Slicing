@@ -4,6 +4,7 @@ import {
   type Device,
   type VendorAdapter,
 } from "../network/model.ts";
+import { hasValidGenericPorts } from "../network/portLayouts.ts";
 import {
   contains,
   networkOf,
@@ -68,6 +69,8 @@ export const fortigateAdapter: VendorAdapter = {
     if (device.vendor !== "fortinet" || device.kind !== "firewall")
       throw new Error("Profil FortiGate invalide.");
     requireName(device.hostname);
+    if (!hasValidGenericPorts(device))
+      throw new Error("Interfaces FortiGate incompatibles avec le profil générique.");
     if (device.firmware && !/^7\.4(?:\.\d+)?$/.test(device.firmware))
       throw new Error("Ce générateur cible FortiOS 7.4.");
     if (
@@ -106,7 +109,6 @@ export const fortigateAdapter: VendorAdapter = {
     ];
     for (const p of device.ports) {
       if (
-        !/^port[1-4]$/.test(p.name) ||
         p.mode !== "routed" ||
         p.subinterfaces?.length ||
         p.ipv6 ||

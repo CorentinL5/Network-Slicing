@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.3)
+# Network Studio v7 (0.7.4)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -60,6 +60,13 @@ Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directemen
 Aucune connexion directe aux appareils n’est effectuée. Les configurations peuvent être exportées pour le laboratoire ou pour une intervention préparée avec des essais déclarés. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
 
 ## Architecture
+
+### V7.4 — Matériel et capacité des équipements
+
+- Nombre de ports personnalisable (jusqu’à 64) dans les profils génériques compatibles, dont les switches L2, les switches non manageables, les routeurs Cisco et les FortiGate génériques. Les noms d’interfaces suivent les conventions du profil et restent à confirmer sur le matériel cible.
+- Uplinks Gi ou Te supplémentaires sur Cisco générique (jusqu’à 8, dans la limite de 64 interfaces au total). Les profils de modèles matériels déclarés gardent leur disposition fixe.
+- Les câbles et les paramètres des ports conservés restent attachés aux noms d’interface. Les ports reliés, configurés, référencés ou possédant un profil physique ne peuvent pas être supprimés sans préparation.
+- Déclaration du support physique RJ45, fibre ou DAC par interface depuis l’éditeur. Les grands switches affichent leurs ports sur plusieurs rangées. La configuration rapide et les modèles personnels prennent en charge ces capacités.
 
 ### V7.3 — Productivité pour les interventions courantes
 

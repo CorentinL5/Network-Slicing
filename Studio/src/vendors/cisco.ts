@@ -7,6 +7,7 @@ import {
   type Port,
   type VendorAdapter,
 } from "../network/model.ts";
+import { canResizePorts, hasValidGenericPorts } from "../network/portLayouts.ts";
 import {
   validateHost,
   validateNetwork,
@@ -177,6 +178,15 @@ function routerLines(device: Device, p: Port) {
 function generate(device: Device) {
   if (device.kind !== "switch" && device.kind !== "router")
     throw new Error("Ce profil ne génère pas de configuration Cisco IOS.");
+  if (canResizePorts(device) && !hasValidGenericPorts(device))
+    throw new Error("Interfaces incompatibles avec le profil Cisco générique.");
+  if (device.model === "Catalyst C9200L-24T-4G" || device.model === "ISR 4331") {
+    const expected = createDevice(device.kind, device.hostname,
+      device.model === "ISR 4331" ? "isr4331" : "c9200l-24t-4g");
+    if (expected.ports.length !== device.ports.length ||
+        expected.ports.some((port, index) => port.name !== device.ports[index].name))
+      throw new Error("Interfaces incompatibles avec le profil matériel Cisco.");
+  }
   if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(device.hostname))
     throw new Error("Nom d’équipement invalide.");
   const lines = ["enable", "configure terminal", `hostname ${device.hostname}`];
@@ -406,7 +416,7 @@ function generate(device: Device) {
   const seenPorts = new Set<string>();
   for (const p of device.ports) {
     if (
-      !/^GigabitEthernet\d+(?:\/\d+){1,2}$/.test(p.name) ||
+      !/^(?:GigabitEthernet|TenGigabitEthernet)\d+(?:\/\d+){1,2}$/.test(p.name) ||
       seenPorts.has(p.name)
     )
       throw new Error(`Interface invalide : ${p.name}`);

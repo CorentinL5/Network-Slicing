@@ -1,4 +1,5 @@
 import type { Device, DeviceKind, VendorAdapter } from "../network/model.ts";
+import { getGenericPortLayout, hasValidGenericPorts } from "../network/portLayouts.ts";
 
 export const unmanagedVendorId = "generic-unmanaged";
 const profiles = [
@@ -30,20 +31,18 @@ function createDevice(kind: DeviceKind, hostname: string, profile = "unmanaged-5
 }
 
 function generate(device: Device) {
-  const selected = profiles.find((entry) => entry.name === device.model);
-  if (device.vendor !== unmanagedVendorId || device.kind !== "switch" || !selected)
+  const layout = getGenericPortLayout(device);
+  if (device.vendor !== unmanagedVendorId || device.kind !== "switch" || !layout || !hasValidGenericPorts(device))
     throw new Error("Profil de switch non manageable inconnu.");
   if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(device.hostname))
     throw new Error("Nom de switch invalide.");
-  const expected = createDevice("switch", device.hostname, selected.id);
   if (
     device.vlans.length || device.management || device.services || device.firewall ||
     device.routes?.length || device.dhcpPools?.length || device.ospf || device.bgp ||
     device.vrrp?.length || device.acls?.length || device.nat || device.stp ||
     device.bundles?.length || device.ssids?.length ||
-    device.ports.length !== expected.ports.length ||
-    device.ports.some((port, index) =>
-      port.name !== expected.ports[index].name || port.mode !== "access" ||
+    device.ports.some((port) =>
+      port.mode !== "access" ||
       port.vlan !== 1 || port.allowedVlans !== "1" || !port.enabled ||
       port.address || port.gateway || port.dhcp || port.ipv6 || port.subinterfaces?.length ||
       port.ospfArea !== undefined || port.natRole || port.aclIn || port.portfast ||
@@ -57,7 +56,7 @@ function generate(device: Device) {
     text: [
       `# Installation de ${device.hostname}`,
       "",
-      `Profil générique : ${selected.name}.`,
+      `Profil générique : ${device.model}.`,
       "Aucun script ni réglage logiciel n’est disponible pour ce profil.",
       "",
       "1. Vérifiez la fiche du matériel et son alimentation.",

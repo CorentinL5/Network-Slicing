@@ -1024,10 +1024,9 @@ export function layoutTopology(topology: Topology, direction: "horizontal" | "ve
     adjacency.get(edge.target)?.push(edge.source);
   }
   const positions = new Map<string, { x: number; y: number }>();
-  const columnWidth = Math.max(
-    270,
-    ...topology.nodes.map((node) => node.data.ports.length * 18 + 80),
-  );
+  const columnWidth = topology.nodes.some(node => node.data.ports.length > 10) ? 320 : 270;
+  const rowHeight = Math.max(210, ...topology.nodes.map(node =>
+    node.data.ports.length > 10 ? 150 + Math.ceil(node.data.ports.length / 12) * 32 : 210));
   let rowOffset = 0;
   const roots = [...topology.nodes].sort((a, b) => {
     const rank = (node: NetworkNode) =>
@@ -1055,8 +1054,8 @@ export function layoutTopology(topology: Topology, direction: "horizontal" | "ve
       const rows = descendants.map(child => placeBranch(child, depth + 1));
       const row = rows.length ? (rows[0] + rows[rows.length - 1]) / 2 : nextRow++;
       positions.set(id, direction === "vertical"
-        ? { x: row * columnWidth, y: depth * 210 }
-        : { x: depth * columnWidth, y: row * 210 });
+        ? { x: row * columnWidth, y: depth * rowHeight }
+        : { x: depth * columnWidth, y: row * rowHeight });
       return row;
     }
     placeBranch(root.id, 0);

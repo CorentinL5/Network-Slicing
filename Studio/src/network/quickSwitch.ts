@@ -1,4 +1,5 @@
 import { vendors } from "../vendors/index.ts";
+import { getGenericPortLayout, resizeDevicePorts } from "./portLayouts.ts";
 import { prepareDeployment } from "./configurations.ts";
 import { verificationCommands } from "./verification.ts";
 import type { Topology } from "./projects.ts";
@@ -13,6 +14,9 @@ export interface QuickSwitchSpec {
   vendor: QuickVendorId;
   profile: string;
   hostname: string;
+  portCount?: number;
+  uplinkCount?: number;
+  uplinkType?: "Gi" | "Te";
   vlans: { id: string; name: string }[];
   groups: { ports: string; mode: "access" | "trunk"; vlans: string }[];
 }
@@ -37,13 +41,25 @@ export function parsePortSelection(value: string, count: number): number[] {
   return [...result];
 }
 
-export function prepareQuickSwitch(spec: QuickSwitchSpec) {
+export function quickSwitchDevice(spec: QuickSwitchSpec, hostname = spec.hostname) {
   if (!quickVendorIds.includes(spec.vendor)) throw new QuickSwitchError("Unsupported switch vendor.", "Constructeur de switch non pris en charge.");
-  if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(spec.hostname)) throw new QuickSwitchError("Invalid hostname (letters, digits and hyphens).", "Nom invalide (lettres, chiffres et tirets).");
+  if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(hostname)) throw new QuickSwitchError("Invalid hostname (letters, digits and hyphens).", "Nom invalide (lettres, chiffres et tirets).");
   const adapter = vendors[spec.vendor];
   const hardware = adapter.profiles?.find(item => item.kind === "switch" && item.id === spec.profile);
   if (spec.profile && !hardware) throw new QuickSwitchError("Unknown hardware profile.", "Profil matériel inconnu.");
-  const device = adapter.createDevice("switch", spec.hostname, hardware?.id);
+  const base = adapter.createDevice("switch", hostname, hardware?.id);
+  if (spec.portCount === undefined && spec.uplinkCount === undefined && spec.uplinkType === undefined) return base;
+  const layout = getGenericPortLayout(base);
+  if (hardware || !layout) throw new QuickSwitchError("Fixed hardware profile.", "Le profil matériel possède un nombre de ports fixe.");
+  try {
+    return resizeDevicePorts(base, spec.portCount ?? layout.count, spec.uplinkCount ?? layout.uplinkCount, spec.uplinkType ?? layout.uplinkType);
+  } catch (error) {
+    throw new QuickSwitchError("Invalid generic port layout.", (error as Error).message);
+  }
+}
+
+export function prepareQuickSwitch(spec: QuickSwitchSpec) {
+  const device = quickSwitchDevice(spec);
   if (spec.vlans.length > 128 || spec.groups.length > device.ports.length) throw new QuickSwitchError("Too many VLANs or port groups.", "Trop de VLAN ou de groupes de ports.");
   const ids = new Set([1]);
   const names = new Set(["default"]);
@@ -91,6 +107,7 @@ export function readQuickSwitchPresets(source: string | null): SavedQuickSwitch[
         const raw = item.spec;
         if (!raw || !Array.isArray(raw.vlans) || !Array.isArray(raw.groups) || raw.vlans.length > 128 || raw.groups.length > 64) return [];
         const spec: QuickSwitchSpec = { vendor: raw.vendor, profile: raw.profile, hostname: raw.hostname,
+          portCount: raw.portCount, uplinkCount: raw.uplinkCount, uplinkType: raw.uplinkType,
           vlans: raw.vlans.map((row: QuickSwitchSpec["vlans"][number]) => ({ id: row.id, name: row.name })),
           groups: raw.groups.map((row: QuickSwitchSpec["groups"][number]) => ({ ports: row.ports, mode: row.mode, vlans: row.vlans })) };
         if (typeof spec.hostname !== "string" || typeof spec.profile !== "string" ||

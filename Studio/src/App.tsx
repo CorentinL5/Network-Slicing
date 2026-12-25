@@ -9,6 +9,7 @@ import {
   MiniMap,
   Position,
   ReactFlow,
+  useUpdateNodeInternals,
   type Connection,
   type Edge,
   type EdgeChangeset,
@@ -51,6 +52,7 @@ import {
 } from "./network/configurations";
 import "@xyflow/react/dist/style.css";
 import "./App.css";
+import "./components/DeviceNode.css";
 import {
   allocateSubnets,
   type Configuration,
@@ -67,6 +69,7 @@ import {
 import { IpamInventoryPanel } from "./IpamInventory";
 import { PhysicalRackPanel } from "./components/PhysicalRackPanel";
 import { prunePhysical } from "./network/physical";
+import { resizeTopologyDevice, setDeclaredPortMedia } from "./network/portResize";
 import { MonitorPanel } from "./components/MonitorPanel";
 import { escapeCsvCell } from "./network/ipam";
 import { CloudProjects } from "./components/CloudProjects";
@@ -183,64 +186,49 @@ function initialStore() {
     return loadProjectStore(null, null, example());
   }
 }
-function DeviceNode({ data, selected }: NodeProps<NetworkNode>) {
+function DeviceNode({ id, data, selected }: NodeProps<NetworkNode>) {
   const { t } = useLanguage();
+  const updateNodeInternals = useUpdateNodeInternals();
+  const portNames = JSON.stringify(data.ports.map((port) => port.name));
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, portNames, updateNodeInternals]);
   const Icon = kinds[data.kind].icon;
+  const grouped = data.ports.length > 10;
+  const rowSize = grouped ? 12 : Math.max(1, data.ports.length);
+  const rows = Array.from({ length: Math.ceil(data.ports.length / rowSize) }, (_, index) =>
+    data.ports.slice(index * rowSize, (index + 1) * rowSize),
+  );
   return (
-    <div
-      className={`device-node ${selected ? "selected" : ""}`}
-      style={{ minWidth: Math.max(180, data.ports.length * 18) }}
-    >
+    <div className={`device-node port-card ${grouped ? "port-card-grouped" : ""} ${selected ? "selected" : ""}`}>
       <div className="device-title">
-        <span className={`device-icon ${data.kind}`}>
-          <Icon size={22} />
-        </span>
+        <span className={`device-icon ${data.kind}`}><Icon size={22} /></span>
         <div>
           <strong>{data.hostname}</strong>
-          <small>
-            {t(kinds[data.kind].name)} ·{" "}
-            {data.model ?? vendors[data.vendor]?.name ?? data.vendor}
-          </small>
-          {typeof data.siteLabel === "string" && (
-            <small className="device-site-label">{data.siteLabel}</small>
-          )}
+          <small>{t(kinds[data.kind].name)} · {data.model ?? vendors[data.vendor]?.name ?? data.vendor}</small>
+          {typeof data.siteLabel === "string" && <small className="device-site-label">{data.siteLabel}</small>}
         </div>
       </div>
       <div aria-hidden="true" className={`equipment-front ${data.kind}`}>
-        <span className="equipment-brand">
-          {data.kind === "pc"
-            ? "CLIENT"
-            : (vendors[data.vendor]?.name.split(" ")[0] ?? data.vendor)}
-        </span>
+        <span className="equipment-brand">{data.kind === "pc" ? "CLIENT" : (vendors[data.vendor]?.name.split(" ")[0] ?? data.vendor)}</span>
         <div className="equipment-vents" />
-        <span className="equipment-status">
-          <i />
-          <i />
-        </span>
+        <span className="equipment-status"><i /><i /></span>
       </div>
-      <div className="ports">
-        {data.ports.map((p, i) => (
-          <div
-            className="port-slot"
-            key={p.name}
-            title={`${p.name} · ${p.mode === "access" ? `VLAN ${p.vlan}` : p.mode === "trunk" ? `Trunk ${p.allowedVlans}` : p.address || t("Routé")}`}
-          >
-            <Handle
-              type="source"
-              id={p.name}
-              position={Position.Bottom}
-              style={{
-                left: `${((i + 0.5) * 100) / data.ports.length}%`,
-                background: !p.enabled
-                  ? "#9a9fa8"
-                  : p.mode === "access"
-                    ? vlanColor(p.vlan)
-                    : p.mode === "trunk"
-                      ? "#8056b3"
-                      : "#229568",
-              }}
-            />
-            <span>{i + 1}</span>
+      {grouped && <div className="port-card-count">{data.ports.length} {t("Ports")}</div>}
+      <div className="ports port-card-rows">
+        {rows.map((row, rowIndex) => (
+          <div className="port-card-row" key={rowIndex}>
+            {row.map((p, index) => {
+              const number = rowIndex * rowSize + index + 1;
+              const description = `${p.name} · ${p.mode === "access" ? `VLAN ${p.vlan}` : p.mode === "trunk" ? `Trunk ${p.allowedVlans}` : p.address || t("Routé")}`;
+              return (
+                <div className="port-slot" key={p.name} title={description}>
+                  <span>{number}</span>
+                  <Handle type="source" id={p.name} position={Position.Bottom} title={description}
+                    style={{ background: !p.enabled ? "#9a9fa8" : p.mode === "access" ? vlanColor(p.vlan) : p.mode === "trunk" ? "#8056b3" : "#229568" }} />
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>
@@ -1329,6 +1317,9 @@ function Workspace({
               ]),
             ])}
             change={updateDevice}
+            onResize={(count, uplinks, type) => save(resizeTopologyDevice(ref.current, selected.id, count, uplinks, type))}
+            mediaProfiles={(topology.physical?.ports ?? []).filter(profile => profile.nodeId === selected.id)}
+            onMedia={(port, media) => save(setDeclaredPortMedia(ref.current, selected.id, port, media))}
             onRemove={removeDevice}
           />
         </Modal>

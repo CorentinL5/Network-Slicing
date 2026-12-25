@@ -6,6 +6,8 @@ import type { PlannedSubnet, Site } from "../network/projects";
 import { DeviceSettings } from "./DeviceSettings";
 import { TechnologyGuide } from "./TechnologyGuide";
 import { DeviceQuickPreview } from "./DeviceQuickPreview";
+import { PortLayoutControls } from "./PortLayoutControls";
+import type { Medium, PortProfile } from "../network/physical";
 import { verificationCommands } from "../network/verification";
 import {
   assessDeviceCompatibility,
@@ -20,6 +22,9 @@ export function DeviceEditor({
   plan,
   occupied,
   change,
+  onResize,
+  mediaProfiles,
+  onMedia,
   onRemove,
 }: {
   device: Device;
@@ -28,6 +33,9 @@ export function DeviceEditor({
   plan: PlannedSubnet[];
   occupied: string[];
   change: (patch: Partial<Device>) => void;
+  onResize: (count: number, uplinks: number, type: "Gi" | "Te") => void;
+  mediaProfiles: PortProfile[];
+  onMedia: (port: string, media: Medium[]) => void;
   onRemove: () => void;
 }) {
   const { t, language } = useLanguage();
@@ -95,6 +103,8 @@ export function DeviceEditor({
               />
             </label>
           </div>
+          <PortLayoutControls key={"layout-" + device.ports.map(port => port.name).join("|")} device={device}
+            onResize={onResize} mediaProfiles={mediaProfiles} onMedia={onMedia}/>
           {device.vendor === "generic-unmanaged" ? (
             <div className="settings-grid">
               <label>{language === "en" ? "Device name" : "Nom de l’équipement"}<input
@@ -104,6 +114,7 @@ export function DeviceEditor({
               <button onClick={onRemove}>{language === "en" ? "Remove device" : "Supprimer l’équipement"}</button>
             </div>
           ) : <DeviceSettings
+            key={"settings-" + device.ports.map(port => port.name).join("|")}
             device={device}
             plan={plan}
             occupied={occupied}

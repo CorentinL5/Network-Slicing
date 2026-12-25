@@ -2,9 +2,10 @@ import { useMemo, useState } from "react";
 import { Copy, Download, FolderPlus, Plus, Save, Trash2 } from "lucide-react";
 import { useLanguage } from "../i18n/Language";
 import { vendors } from "../vendors";
+import { MAX_GENERIC_PORTS, getGenericPortLayout } from "../network/portLayouts";
 import {
   defaultQuickSwitch, loadQuickSwitchPresets, prepareQuickSwitch,
-  quickVendorIds, saveQuickSwitchPresets, QuickSwitchError, type QuickSwitchSpec, type QuickVendorId,
+  quickVendorIds, saveQuickSwitchPresets, QuickSwitchError, quickSwitchDevice, type QuickSwitchSpec, type QuickVendorId,
 } from "../network/quickSwitch";
 import type { Project } from "../network/projects";
 
@@ -19,7 +20,12 @@ export function QuickSwitch({ onCreate }: { onCreate: (project: Project) => void
   const [view, setView] = useState<"form" | "preview">("form");
   const adapter = vendors[spec.vendor];
   const profiles = adapter.profiles?.filter(item => item.kind === "switch") ?? [];
-  const device = useMemo(() => adapter.createDevice("switch", "SW1", spec.profile || undefined), [adapter, spec.profile]);
+  const baseDevice = useMemo(() => adapter.createDevice("switch", "SW1", spec.profile || undefined), [adapter, spec.profile]);
+  const defaultLayout = getGenericPortLayout(baseDevice);
+  const device = useMemo(() => {
+    try { return quickSwitchDevice(spec, "SW1"); }
+    catch { return baseDevice; }
+  }, [spec, baseDevice]);
   const prepared = useMemo(() => {
     try { return { result: prepareQuickSwitch(spec), error: "" }; }
     catch (error) { return { result: null, error: language === "fr" && error instanceof QuickSwitchError ? error.french : (error as Error).message }; }
@@ -71,8 +77,18 @@ export function QuickSwitch({ onCreate }: { onCreate: (project: Project) => void
           {selected && <button className="secondary" aria-label={t("Supprimer le modèle enregistré", "Remove saved preset")} onClick={removePreset}><Trash2 size={16}/></button>}</div>
         </div>
         <div className="settings-grid">
-          <label>{t("Constructeur", "Vendor")}<select value={spec.vendor} onChange={event => set({ vendor: event.target.value as QuickVendorId, profile: "" })}>{quickVendorIds.map(id => <option key={id} value={id}>{vendors[id].name}</option>)}</select></label>
-          <label>{t("Profil matériel", "Hardware profile")}<select value={spec.profile} onChange={event => set({ profile: event.target.value })}><option value="">{t("Générique", "Generic")}</option>{profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label>{t("Constructeur", "Vendor")}<select value={spec.vendor} onChange={event => set({ vendor: event.target.value as QuickVendorId, profile: "", portCount: undefined, uplinkCount: undefined, uplinkType: undefined })}>{quickVendorIds.map(id => <option key={id} value={id}>{vendors[id].name}</option>)}</select></label>
+          <label>{t("Profil matériel", "Hardware profile")}<select value={spec.profile} onChange={event => set({ profile: event.target.value, portCount: undefined, uplinkCount: undefined, uplinkType: undefined })}><option value="">{t("Générique", "Generic")}</option>{profiles.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          {defaultLayout && !spec.profile ? <>
+            <label>{t("Nombre de ports", "Port count")}<input type="number" min={1} max={MAX_GENERIC_PORTS} value={spec.portCount ?? defaultLayout.count}
+              onChange={event => set({ portCount: Number(event.target.value) })}/></label>
+            {spec.vendor === "cisco" && <>
+              <label>{t("Ports montants supplémentaires", "Additional uplink ports")}<input type="number" min={0} max={8} value={spec.uplinkCount ?? defaultLayout.uplinkCount} onChange={event => set({ uplinkCount: Number(event.target.value) })}/></label>
+              <label>{t("Type des ports montants", "Uplink type")}<select value={spec.uplinkType ?? defaultLayout.uplinkType} onChange={event => set({ uplinkType: event.target.value as "Gi" | "Te" })}>
+                <option value="Gi">GigabitEthernet</option><option value="Te">TenGigabitEthernet</option>
+              </select></label>
+            </>}
+          </> : <p className="muted">{device.ports.length} {t("ports fixes", "fixed ports")}</p>}
           <label>{t("Nom du switch", "Switch hostname")}<input value={spec.hostname} onChange={event => set({ hostname: event.target.value })}/></label>
         </div>
         <h3>VLAN</h3>

@@ -6,6 +6,7 @@ import {
   type Port,
   type VendorAdapter,
 } from "../network/model.ts";
+import { hasValidGenericPorts } from "../network/portLayouts.ts";
 
 function makePort(name: string, mode: Port["mode"]): Port {
   return {
@@ -99,10 +100,7 @@ function switchAdapter(
     },
     generate(device) {
       const ids = validateDevice(device, id, "switch");
-      if (
-        device.ports.length !== portNames.length ||
-        device.ports.some((port, index) => port.name !== portNames[index])
-      ) {
+      if (!hasValidGenericPorts(device)) {
         throw new Error(
           "Les interfaces ne correspondent pas au profil du switch.",
         );
