@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n/Language";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -47,6 +48,7 @@ export function ProjectWizard({
 }: {
   create: (project: Project) => void;
 }) {
+  const { t } = useLanguage();
   const [step, setStep] = useState(0),
     [choice, setChoice] = useState(defaultsFor("office")),
     [error, setError] = useState("");
@@ -82,14 +84,14 @@ export function ProjectWizard({
     <div className="wizard">
       <div className="step-progress">
         {["Type de réseau", "Vos besoins", "Résumé"].map((stepName, i) => (
-          <span className={i <= step ? "current" : ""} key={stepName}>
-            {i + 1}. {stepName}
+          <span className={i <= step ? "current" : ""} key={t(stepName)}>
+            {i + 1}. {t(stepName)}
           </span>
         ))}
       </div>
       {step === 0 ? (
         <>
-          <h3>Quel réseau souhaitez-vous créer ?</h3>
+          <h3>{t("Quel réseau souhaitez-vous créer ?")}</h3>
           <div className="scenario-grid">
             {options.map(({ id, name, description, icon: Icon }) => (
               <button
@@ -98,8 +100,8 @@ export function ProjectWizard({
                 onClick={() => choose(id)}
               >
                 <Icon size={28} />
-                <strong>{name}</strong>
-                <small>{description}</small>
+                <strong>{t(name)}</strong>
+                <small>{t(description)}</small>
                 <ArrowRight size={17} />
               </button>
             ))}
@@ -107,9 +109,9 @@ export function ProjectWizard({
         </>
       ) : step === 1 ? (
         <>
-          <h3>Quels services voulez-vous ?</h3>
+          <h3>{t("Quels services voulez-vous ?")}</h3>
           <label>
-            Nom du projet
+            {t("Nom du projet")}
             <input
               value={choice.name}
               onChange={(e) => setChoice({ ...choice, name: e.target.value })}
@@ -117,7 +119,7 @@ export function ProjectWizard({
           </label>
           {choice.scenario === "multisite" && (
             <label>
-              Nombre de sites (siège compris)
+              {t("Nombre de sites (siège compris)")}
               <input
                 type="number"
                 min={2}
@@ -131,22 +133,22 @@ export function ProjectWizard({
             </label>
           )}
           <fieldset className="wizard-addressing">
-            <legend>Dimensionnement et adresses</legend>
+            <legend>{t("Dimensionnement et adresses")}</legend>
             <label>
-              Utilisateurs par site
+              {t("Utilisateurs par site")}
               <input type="number" min={1} max={200} value={choice.userCount ?? 200}
                 onChange={(e) => setChoice({ ...choice, userCount: Number(e.target.value) })} />
-              <small>Nombre maximal d’adresses attribuables par DHCP dans le réseau utilisateurs.</small>
+              <small>{t("Nombre maximal d’adresses attribuables par DHCP dans le réseau utilisateurs.")}</small>
             </label>
             <label>
-              Adresse privée de départ
+              {t("Adresse privée de départ")}
               <input value={choice.addressBase ?? "10.1.0.0"}
                 onChange={(e) => setChoice({ ...choice, addressBase: e.target.value })} />
-              <small>Chaque site reçoit un bloc /16 distinct. Exemple 10.1.0.0 puis 10.2.0.0.</small>
+              <small>{t("Chaque site reçoit un bloc /16 distinct. Exemple 10.1.0.0 puis 10.2.0.0.")}</small>
             </label>
             {choice.scenario === "multisite" && Array.from({ length: choice.siteCount }, (_, index) => (
               <label key={index}>
-                Nom du site {index + 1}
+                {t("Nom du site")} {index + 1}
                 <input value={choice.siteNames?.[index] ?? (index === 0 ? "Site principal" : `Agence ${index + 1}`)}
                   onChange={(e) => {
                     const siteNames = Array.from({ length: choice.siteCount }, (_, i) =>
@@ -157,7 +159,7 @@ export function ProjectWizard({
               </label>
             ))}
           </fieldset>
-          <h3>Services à inclure</h3>
+          <h3>{t("Services à inclure")}</h3>
           {[
             {
               key: "guest",
@@ -202,32 +204,31 @@ export function ProjectWizard({
                 }
               />
               <span>
-                <strong>{item.title}</strong>
-                <small>{item.description}</small>
+                <strong>{t(item.title)}</strong>
+                <small>{t(item.description)}</small>
               </span>
             </label>
           ))}
           <div className="modal-actions">
             <button className="secondary" onClick={() => setStep(0)}>
               <ArrowLeft size={16} />
-              Retour
+              {t("Retour")}
             </button>
             <button className="primary" onClick={preview}>
-              Continuer
+              {t("Continuer")}
               <ArrowRight size={16} />
             </button>
           </div>
         </>
       ) : (
         <>
-          <h3>Votre infrastructure est prête à être créée</h3>
+          <h3>{t("Votre infrastructure est prête à être créée")}</h3>
           <p>
-            Le studio créera{" "}
-            {choice.scenario === "multisite" ? choice.siteCount : 1} site(s), un
-            FortiGate, des switches, des postes clients, des bornes Wi-Fi
-            {choice.windows ? " et un serveur Windows" : ""}.{" "}
-            {choice.guest ? "Les invités seront isolés. " : ""}
-            {choice.dmz ? "Une DMZ dédiée sera créée. " : ""}
+            {t("Sites prévus")} : {choice.scenario === "multisite" ? choice.siteCount : 1}.{" "}
+            {t("FortiGate, commutateurs, postes clients et bornes Wi-Fi")}
+            {choice.windows ? t(" et un serveur Windows") : ""}.{" "}
+            {choice.guest ? t("Les invités seront isolés.") : ""}{" "}
+            {choice.dmz ? t("Une DMZ dédiée sera créée.") : ""}
           </p>
           {previewTopology && (
             <div className="wizard-preview">
@@ -236,37 +237,35 @@ export function ProjectWizard({
                   <strong>{site.name} · {site.network}/{site.prefix}</strong>
                   <ul>
                     {previewTopology.plan?.filter((subnet) => subnet.name.startsWith(site.name + " - ")).map((subnet) => (
-                      <li key={subnet.name}>{subnet.name.slice(site.name.length + 3)} · {subnet.network}/{subnet.prefix} · {subnet.hosts} hôtes prévus</li>
+                      <li key={subnet.name}>{subnet.name.slice(site.name.length + 3)} · {subnet.network}/{subnet.prefix} · {subnet.hosts} {t("hôtes prévus")}</li>
                     ))}
                   </ul>
-                  <small>{previewTopology.nodes.filter((node) => node.data.siteId === site.id).length} équipements prévus</small>
+                  <small>{previewTopology.nodes.filter((node) => node.data.siteId === site.id).length} {t("équipements prévus")}</small>
                 </section>
               ))}
             </div>
           )}
           <div className="guide-note">
-            <strong>Points à compléter</strong>
+            <strong>{t("Points à compléter")}</strong>
             <p>
-              Les IP WAN 192.0.2.x sont réservées à la documentation. Remplacez-les
-              par celles de votre opérateur. Les mots de passe, certificats et
-              secrets VPN doivent être renseignés sur les équipements.
+              {t("Les IP WAN 192.0.2.x sont réservées à la documentation. Remplacez-les par celles de votre opérateur. Les mots de passe, certificats et secrets VPN doivent être renseignés sur les équipements.")}
             </p>
           </div>
           <div className="modal-actions">
             <button className="secondary" onClick={() => setStep(1)}>
               <ArrowLeft size={16} />
-              Retour
+              {t("Retour")}
             </button>
             <button className="primary" onClick={finish}>
               <WandSparkles size={16} />
-              Créer le projet
+              {t("Créer le projet")}
             </button>
           </div>
         </>
       )}
       {error && (
         <p role="alert" className="error">
-          {error}
+          {t(error)}
         </p>
       )}
     </div>

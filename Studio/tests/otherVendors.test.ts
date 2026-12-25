@@ -4,6 +4,8 @@ import {
   alcatelAdapter,
   arubaAdapter,
   fortinetAdapter,
+  h3cAdapter,
+  huaweiAdapter,
   juniperAdapter,
   mikrotikAdapter,
   omadaAdapter,
@@ -28,6 +30,31 @@ test("switch CLI profiles generate access and trunk VLAN settings", () => {
     assert.ok(text.includes(access), adapter.id);
     assert.ok(text.includes(trunk), adapter.id);
     device.ports[0].vlan = 20;
+    assert.throws(() => adapter.generate(device));
+  }
+});
+
+test("VRP and Comware generate bounded L2 configurations", () => {
+  for (const [adapter, access, trunk, remove] of [
+    [huaweiAdapter, "port default vlan 10", "port trunk allow-pass vlan 10", "undo port trunk allow-pass vlan 1"],
+    [h3cAdapter, "port access vlan 10", "port trunk permit vlan 10", "undo port trunk permit vlan 1"],
+  ] as const) {
+    const device = adapter.createDevice("switch", "SW1");
+    device.vlans = [{ id: 10, name: "USERS" }];
+    Object.assign(device.ports[0], { vlan: 10, enabled: true });
+    Object.assign(device.ports[1], { mode: "trunk", allowedVlans: "10", enabled: true });
+    const text = adapter.generate(device).text;
+    assert.ok(text.includes(access));
+    assert.ok(text.includes(trunk));
+    assert.ok(text.includes(remove));
+    assert.ok(text.includes("undo shutdown"));
+    device.ports[1].allowedVlans = "10;shutdown";
+    assert.throws(() => adapter.generate(device));
+    device.ports[1].allowedVlans = "10";
+    device.ports[0].address = "192.168.1.1";
+    assert.throws(() => adapter.generate(device));
+    device.ports[0].address = "";
+    device.ospf = { processId: 1, routerId: "1.1.1.1" } as NonNullable<typeof device.ospf>;
     assert.throws(() => adapter.generate(device));
   }
 });

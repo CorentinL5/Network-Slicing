@@ -6,6 +6,12 @@ import { exportProject, importProject, type Project } from "./projects.ts";
 import { projectRevision, sha256 } from "./revision.ts";
 import { commissioningFiles } from "./commissioningFiles.ts";
 import { interventionBlockers, type DossierQualification } from "./qualification.ts";
+import { buildDiagram, diagramSvg } from "./diagrams.ts";
+import { diagramPdf } from "./diagramPdf.ts";
+import { policyCsv } from "./flowPolicies.ts";
+import { ipv6Inventory } from "./ipv6.ts";
+import { escapeCsvCell } from "./ipam.ts";
+import { materialSchedule } from "./billOfMaterials.ts";
 
 /** Build all deliverables from one detached and validated design snapshot. */
 export async function createDeploymentDossier(
@@ -26,6 +32,24 @@ export async function createDeploymentDossier(
     if (blockers.length) throw new Error(blockers.join("\n"));
   }
   Object.assign(files, commissioningFiles(snapshot, preparation.devices, preparation.matrix, qualification, revision));
+  const physical = buildDiagram(snapshot, "physical");
+  files["SCHEMA-L1.svg"] = strToU8(diagramSvg(physical));
+  files["SCHEMA-L2.svg"] = strToU8(diagramSvg(buildDiagram(snapshot, "switching")));
+  files["SCHEMA-L3.svg"] = strToU8(diagramSvg(buildDiagram(snapshot, "routing")));
+  files["SCHEMA-L1.pdf"] = await diagramPdf(physical, "A3");
+  files["MATRICE-FLUX.csv"] = strToU8(policyCsv(snapshot.topology));
+  const materials = materialSchedule(snapshot.topology);
+  const materialRows = [["Category", "Description", "Quantity"],
+    ...materials.lines.map((line) => [line.category, line.description, String(line.quantity)])];
+  files["NOMENCLATURE.csv"] = strToU8(materialRows.map((row) => row.map(escapeCsvCell).join(",")).join("\r\n") + "\r\n");
+  const ipv6Rows = [
+    ["Device", "Interface", "IPv6", "Network", "Enabled", "Issue"],
+    ...ipv6Inventory(snapshot.topology).map((entry) => [
+      entry.device, entry.port, entry.cidr, entry.network ?? "", entry.enabled ? "Yes" : "No",
+      entry.error ?? entry.duplicate ?? "",
+    ]),
+  ];
+  files["INVENTAIRE-IPV6.csv"] = strToU8(ipv6Rows.map((row) => row.map(escapeCsvCell).join(",")).join("\r\n") + "\r\n");
   files["DOSSIER.pdf"] = await generateProjectReport(snapshot, generatedAt, edited, qualification);
   const entries = await Promise.all(Object.entries(files).map(async ([name, bytes]) => ({
     name, sha256: await sha256(bytes), modified: edited.includes(name),

@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n/Language";
 import type { Device, ServerServices } from "../network/model";
 export function NetworkServicesSettings({
   device,
@@ -6,6 +7,7 @@ export function NetworkServicesSettings({
   device: Device;
   change: (patch: Partial<Device>) => void;
 }) {
+  const { t } = useLanguage();
   const s = device.services ?? {},
     update = (patch: Partial<ServerServices>) =>
       change({ services: { ...s, ...patch } });
@@ -13,12 +15,10 @@ export function NetworkServicesSettings({
     vrrp = device.vrrp ?? [];
   return (
     <section>
-      <h3>Supervision et services</h3>
+      <h3>{t("Supervision et services")}</h3>
       <details>
-        <summary>Horloge NTP</summary>
-        <p>
-          Synchronisez l’heure pour comparer les journaux de vos équipements.
-        </p>
+        <summary>{t("Horloge NTP")}</summary>
+        <p>{t("Synchronisez l’heure pour comparer les journaux de vos équipements.")}</p>
         <label className="check">
           <input
             type="checkbox"
@@ -35,9 +35,7 @@ export function NetworkServicesSettings({
         </label>
         {s.ntp && (
           <>
-            <label>
-              Serveurs NTP (IPv4)
-              <input
+            <label>{t("Serveurs NTP (IPv4)")}<input
                 value={s.ntp.servers.join(",")}
                 onChange={(e) =>
                   update({
@@ -48,15 +46,13 @@ export function NetworkServicesSettings({
                 }
               />
             </label>
-            <small>
-              Indiquez les adresses de serveurs de temps de confiance.
-            </small>
+            <small>{t("Indiquez les adresses de serveurs de temps de confiance.")}</small>
           </>
         )}
       </details>
       <details>
-        <summary>Syslog</summary>
-        <p>Centralisez les événements du réseau sur un serveur de journaux.</p>
+        <summary>{t("Syslog")}</summary>
+        <p>{t("Centralisez les événements du réseau sur un serveur de journaux.")}</p>
         <label className="check">
           <input
             type="checkbox"
@@ -70,9 +66,7 @@ export function NetworkServicesSettings({
           Activer Syslog
         </label>
         {s.syslog && (
-          <label>
-            Collecteur IPv4
-            <input
+          <label>{t("Collecteur IPv4")}<input
               value={s.syslog.destination}
               onChange={(e) =>
                 update({ syslog: { destination: e.target.value } })
@@ -82,11 +76,8 @@ export function NetworkServicesSettings({
         )}
       </details>
       <details>
-        <summary>SNMPv3</summary>
-        <p>
-          Supervisez l’état et le trafic avec authentification et chiffrement.
-          Les secrets sont saisis directement dans les équipements.
-        </p>
+        <summary>{t("SNMPv3")}</summary>
+        <p>{t("Supervisez l’état et le trafic avec authentification et chiffrement. Les secrets sont saisis directement dans les équipements.")}</p>
         <label className="check">
           <input
             type="checkbox"
@@ -103,18 +94,14 @@ export function NetworkServicesSettings({
         </label>
         {s.snmp && (
           <>
-            <label>
-              Adresse du superviseur
-              <input
+            <label>{t("Adresse du superviseur")}<input
                 value={s.snmp.manager}
                 onChange={(e) =>
                   update({ snmp: { ...s.snmp!, manager: e.target.value } })
                 }
               />
             </label>
-            <label>
-              Utilisateur
-              <input
+            <label>{t("Utilisateur")}<input
                 value={s.snmp.username}
                 onChange={(e) =>
                   update({ snmp: { ...s.snmp!, username: e.target.value } })
@@ -127,12 +114,8 @@ export function NetworkServicesSettings({
       {device.vendor === "cisco" && device.kind === "router" && (
         <>
           <details>
-            <summary>BGP — échange de routes externes</summary>
-            <p>
-              Utilisez BGP lorsque deux réseaux autonomes échangent des
-              préfixes. Les AS et voisins doivent être fournis par les
-              administrateurs des deux réseaux.
-            </p>
+            <summary>{t("BGP — échange de routes externes")}</summary>
+            <p>{t("Utilisez BGP lorsque deux réseaux autonomes échangent des préfixes. Les AS et voisins doivent être fournis par les administrateurs des deux réseaux.")}</p>
             <label className="check">
               <input
                 type="checkbox"
@@ -149,9 +132,7 @@ export function NetworkServicesSettings({
             </label>
             {bgp && (
               <>
-                <label>
-                  AS local
-                  <input
+                <label>{t("AS local")}<input
                     type="number"
                     min={1}
                     max={4294967295}
@@ -165,9 +146,7 @@ export function NetworkServicesSettings({
                 </label>
                 {bgp.neighbors.map((n, i) => (
                   <div className="settings-card" key={i}>
-                    <label>
-                      Adresse du voisin
-                      <input
+                    <label>{t("Adresse du voisin")}<input
                         value={n.address}
                         onChange={(e) =>
                           change({
@@ -183,9 +162,7 @@ export function NetworkServicesSettings({
                         }
                       />
                     </label>
-                    <label>
-                      AS distant
-                      <input
+                    <label>{t("AS distant")}<input
                         type="number"
                         min={1}
                         max={4294967295}
@@ -214,9 +191,7 @@ export function NetworkServicesSettings({
                           },
                         })
                       }
-                    >
-                      Supprimer voisin
-                    </button>
+                    >{t("Supprimer voisin")}</button>
                   </div>
                 ))}
                 <button
@@ -232,14 +207,10 @@ export function NetworkServicesSettings({
                       },
                     })
                   }
-                >
-                  Ajouter un voisin
-                </button>
+                >{t("Ajouter un voisin")}</button>
                 {bgp.networks.map((n, i) => (
                   <div className="settings-card" key={i}>
-                    <label>
-                      Réseau à annoncer
-                      <input
+                    <label>{t("Réseau à annoncer")}<input
                         value={n.address}
                         onChange={(e) =>
                           change({
@@ -286,9 +257,7 @@ export function NetworkServicesSettings({
                           },
                         })
                       }
-                    >
-                      Supprimer réseau
-                    </button>
+                    >{t("Supprimer réseau")}</button>
                   </div>
                 ))}
                 <button
@@ -304,23 +273,16 @@ export function NetworkServicesSettings({
                       },
                     })
                   }
-                >
-                  Ajouter un préfixe
-                </button>
+                >{t("Ajouter un préfixe")}</button>
               </>
             )}
           </details>
           <details>
-            <summary>VRRP — passerelle de secours</summary>
-            <p>
-              Deux routeurs partagent une IP virtuelle. Configurez la même IP et
-              le même groupe sur les deux routeurs.
-            </p>
+            <summary>{t("VRRP — passerelle de secours")}</summary>
+            <p>{t("Deux routeurs partagent une IP virtuelle. Configurez la même IP et le même groupe sur les deux routeurs.")}</p>
             {vrrp.map((v, i) => (
               <div className="settings-card" key={i}>
-                <label>
-                  Interface
-                  <select
+                <label>{t("Interface")}<select
                     value={v.interface}
                     onChange={(e) =>
                       change({
@@ -335,9 +297,7 @@ export function NetworkServicesSettings({
                     ))}
                   </select>
                 </label>
-                <label>
-                  Groupe
-                  <input
+                <label>{t("Groupe")}<input
                     type="number"
                     min={1}
                     max={255}
@@ -353,9 +313,7 @@ export function NetworkServicesSettings({
                     }}
                   />
                 </label>
-                <label>
-                  IP virtuelle
-                  <input
+                <label>{t("IP virtuelle")}<input
                     value={v.virtualIp}
                     onChange={(e) =>
                       change({
@@ -366,9 +324,7 @@ export function NetworkServicesSettings({
                     }
                   />
                 </label>
-                <label>
-                  Priorité
-                  <input
+                <label>{t("Priorité")}<input
                     type="number"
                     min={1}
                     max={254}
@@ -389,9 +345,7 @@ export function NetworkServicesSettings({
                   onClick={() =>
                     change({ vrrp: vrrp.filter((_, j) => j !== i) })
                   }
-                >
-                  Supprimer groupe
-                </button>
+                >{t("Supprimer groupe")}</button>
               </div>
             ))}
             <button
@@ -409,9 +363,7 @@ export function NetworkServicesSettings({
                   ],
                 })
               }
-            >
-              Ajouter VRRP
-            </button>
+            >{t("Ajouter VRRP")}</button>
           </details>
         </>
       )}

@@ -55,6 +55,20 @@ const declarations: Record<
   string,
   Partial<Record<DeviceKind, CapabilityDeclaration>>
 > = {
+  huawei: {
+    switch: {
+      output: "cli",
+      features: switchFeatures,
+      note: "VRP L2 générique, huit ports de laboratoire. Configuration initiale requise. Vérifiez le modèle et la version avant application.",
+    },
+  },
+  h3c: {
+    switch: {
+      output: "cli",
+      features: switchFeatures,
+      note: "Comware L2 générique, huit ports de laboratoire. Configuration initiale requise. Vérifiez le modèle et la version avant application.",
+    },
+  },
   cisco: {
     switch: {
       output: "cli",

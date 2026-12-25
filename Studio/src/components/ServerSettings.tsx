@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n/Language";
 import { useState } from "react";
 import type { Device, ServerServices } from "../network/model";
 
@@ -10,13 +11,14 @@ function ListField({
   value: string[];
   set: (v: string[]) => void;
 }) {
+  const { t } = useLanguage();
   const [text, setText] = useState(value.join(", "));
   return (
     <label>
-      {title}
+      {t(title)}
       <input
         value={text}
-        placeholder="Séparez par des virgules"
+        placeholder={t("Séparez par des virgules")}
         onChange={(e) => {
           setText(e.target.value);
           set(
@@ -38,6 +40,7 @@ export function ServerSettings({
   device: Device;
   change: (patch: Partial<Device>) => void;
 }) {
+  const { t } = useLanguage();
   const s: ServerServices = device.services ?? { os: "linux" };
   const update = (patch: Partial<ServerServices>) =>
     change({ services: { ...s, ...patch } });
@@ -48,10 +51,10 @@ export function ServerSettings({
     hint?: string,
   ) => (
     <label>
-      {title}
+      {t(title)}
       <input
         value={value}
-        placeholder={hint}
+        placeholder={hint ? t(hint) : undefined}
         onChange={(e) => set(e.target.value)}
       />
     </label>
@@ -59,21 +62,16 @@ export function ServerSettings({
   const list = (title: string, value: string[], set: (v: string[]) => void) => (
     <ListField
       key={device.hostname + title}
-      title={title}
+      title={t(title)}
       value={value}
       set={set}
     />
   );
   return (
     <section className="settings-section">
-      <h3>Services du serveur</h3>
-      <p>
-        Activez les services utiles. Les scripts sont à vérifier et à exécuter
-        sur le serveur cible.
-      </p>
-      <label>
-        Système
-        <select
+      <h3>{t("Services du serveur")}</h3>
+      <p>{t("Activez les services utiles. Les scripts sont à vérifier et à exécuter sur le serveur cible.")}</p>
+      <label>{t("Système")}<select
           disabled={device.kind === "nas"}
           value={s.os ?? "linux"}
           onChange={(e) => {
@@ -101,7 +99,7 @@ export function ServerSettings({
           checked={!!s.dhcp}
           onChange={(e) => update({ dhcp: e.target.checked })}
         />{" "}
-        DHCP — distribuer les adresses IP (plages dans les paramètres réseau)
+        {t("DHCP — distribuer les adresses IP (plages dans les paramètres réseau)")}
       </label>
       <label>
         <input
@@ -115,7 +113,7 @@ export function ServerSettings({
             })
           }
         />{" "}
-        DNS — associer les noms aux adresses
+        {t("DNS — associer les noms aux adresses")}
       </label>
       {s.dns && (
         <div>
@@ -160,9 +158,7 @@ export function ServerSettings({
                     },
                   })
                 }
-              >
-                Retirer
-              </button>
+              >{t("Retirer")}</button>
             </div>
           ))}
           <button
@@ -175,9 +171,7 @@ export function ServerSettings({
                 },
               })
             }
-          >
-            Ajouter un enregistrement
-          </button>
+          >{t("Ajouter un enregistrement")}</button>
         </div>
       )}
       {s.os !== "linux" && (
@@ -194,7 +188,7 @@ export function ServerSettings({
                 })
               }
             />{" "}
-            Active Directory — créer une forêt
+            {t("Active Directory — créer une forêt")}
           </label>
           {s.ad && (
             <>
@@ -221,7 +215,7 @@ export function ServerSettings({
             })
           }
         />{" "}
-        RADIUS — contrôler les accès
+        {t("RADIUS — contrôler les accès")}
       </label>
       {s.radius && (
         <>
@@ -260,9 +254,7 @@ export function ServerSettings({
                     },
                   })
                 }
-              >
-                Retirer
-              </button>
+              >{t("Retirer")}</button>
             </div>
           ))}
           <button
@@ -275,9 +267,7 @@ export function ServerSettings({
                 },
               })
             }
-          >
-            Ajouter un client
-          </button>
+          >{t("Ajouter un client")}</button>
         </>
       )}
       <label>
@@ -288,7 +278,7 @@ export function ServerSettings({
             update({ ntp: e.target.checked ? { servers: [] } : undefined })
           }
         />{" "}
-        NTP — synchroniser l’heure
+        {t("NTP — synchroniser l’heure")}
       </label>
       {s.ntp &&
         list("Serveurs NTP", s.ntp.servers, (servers) =>
@@ -328,7 +318,7 @@ export function ServerSettings({
             })
           }
         />{" "}
-        Syslog — centraliser les journaux
+        {t("Syslog — centraliser les journaux")}
       </label>
       {s.syslog &&
         field("IPv4 du collecteur", s.syslog.destination, (destination) =>

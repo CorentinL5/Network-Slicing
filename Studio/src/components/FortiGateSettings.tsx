@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n/Language";
 import type { Device, FirewallSettings } from "../network/model";
 
 type Field<T> = {
@@ -21,6 +22,7 @@ function Section<T extends object>({
   create: () => T;
   change: (items: T[]) => void;
 }) {
+  const { t } = useLanguage();
   function update(index: number, key: keyof T, value: unknown) {
     change(
       items.map((item, i) => (i === index ? { ...item, [key]: value } : item)),
@@ -29,7 +31,7 @@ function Section<T extends object>({
   return (
     <details className="settings-section">
       <summary>
-        {title} ({items.length})
+        {t(title)} ({items.length})
       </summary>
       {items.map((item, i) => (
         <div className="settings-card" key={i}>
@@ -44,13 +46,13 @@ function Section<T extends object>({
                       checked={Boolean(value)}
                       onChange={(e) => update(i, field.key, e.target.checked)}
                     />
-                    {field.label}
+                    {t(field.label)}
                   </label>
                 );
               if (field.options)
                 return (
                   <label key={String(field.key)}>
-                    {field.label}
+                    {t(field.label)}
                     <select
                       value={String(value)}
                       onChange={(e) => update(i, field.key, e.target.value)}
@@ -63,7 +65,7 @@ function Section<T extends object>({
                 );
               return (
                 <label key={String(field.key)}>
-                  {field.label}
+                  {t(field.label)}
                   <input
                     type={field.number ? "number" : "text"}
                     value={
@@ -89,18 +91,14 @@ function Section<T extends object>({
             type="button"
             className="secondary"
             onClick={() => change(items.filter((_, n) => n !== i))}
-          >
-            Supprimer
-          </button>
+          >{t("Supprimer")}</button>
         </div>
       ))}
       <button
         type="button"
         className="secondary full"
         onClick={() => change([...items, create()])}
-      >
-        Ajouter
-      </button>
+      >{t("Ajouter")}</button>
     </details>
   );
 }
@@ -118,6 +116,7 @@ export function FortiGateSettings({
   device: Device;
   change: (patch: Partial<Device>) => void;
 }) {
+  const { t } = useLanguage();
   const fw = device.firewall ?? emptyFirewall();
   const set = <K extends keyof FirewallSettings>(
     key: K,
@@ -133,12 +132,8 @@ export function FortiGateSettings({
     change({ services: { ...service, ...patch } });
   return (
     <section>
-      <h3>FortiGate · FortiOS 7.4</h3>
-      <p>
-        Les zones indiquent le rôle des ports. Les règles utilisent les
-        interfaces physiques. Les règles sont évaluées dans l’ordre affiché.
-        Tout autre trafic est refusé.
-      </p>
+      <h3>{t("FortiGate · FortiOS 7.4")}</h3>
+      <p>{t("Les zones indiquent le rôle des ports. Les règles utilisent les interfaces physiques. Les règles sont évaluées dans l’ordre affiché. Tout autre trafic est refusé.")}</p>
       {device.ports.map((p, i) => (
         <label key={p.name}>
           {p.name} · rôle
@@ -157,11 +152,11 @@ export function FortiGateSettings({
               })
             }
           >
-            <option value="">Non défini</option>
-            <option value="lan">LAN</option>
-            <option value="wan">WAN</option>
-            <option value="dmz">DMZ</option>
-            <option value="management">Administration</option>
+            <option value="">{t("Non défini")}</option>
+            <option value="lan">{t("LAN")}</option>
+            <option value="wan">{t("WAN")}</option>
+            <option value="dmz">{t("DMZ")}</option>
+            <option value="management">{t("Administration")}</option>
           </select>
         </label>
       ))}
@@ -271,7 +266,7 @@ export function FortiGateSettings({
         ]}
       />
       <details className="settings-section">
-        <summary>Services de gestion</summary>
+        <summary>{t("Services de gestion")}</summary>
         <label className="check">
           <input
             type="checkbox"
@@ -281,9 +276,7 @@ export function FortiGateSettings({
                 ntp: e.target.checked ? { servers: [""] } : undefined,
               })
             }
-          />
-          Synchronisation NTP
-        </label>
+          />{t("Synchronisation NTP")}</label>
         {service.ntp?.servers.map((server, i) => (
           <label key={i}>
             Serveur NTP {i + 1}
@@ -308,9 +301,7 @@ export function FortiGateSettings({
             onClick={() =>
               setService({ ntp: { servers: [...service.ntp!.servers, ""] } })
             }
-          >
-            Ajouter un serveur NTP
-          </button>
+          >{t("Ajouter un serveur NTP")}</button>
         )}
         {service.ntp && service.ntp.servers.length > 1 && (
           <button
@@ -321,9 +312,7 @@ export function FortiGateSettings({
                 ntp: { servers: service.ntp!.servers.slice(0, -1) },
               })
             }
-          >
-            Retirer le dernier serveur NTP
-          </button>
+          >{t("Retirer le dernier serveur NTP")}</button>
         )}
         <label className="check">
           <input
@@ -334,13 +323,9 @@ export function FortiGateSettings({
                 syslog: e.target.checked ? { destination: "" } : undefined,
               })
             }
-          />
-          Envoi Syslog
-        </label>
+          />{t("Envoi Syslog")}</label>
         {service.syslog && (
-          <label>
-            IP du serveur Syslog
-            <input
+          <label>{t("IP du serveur Syslog")}<input
               value={service.syslog.destination}
               onChange={(e) =>
                 setService({ syslog: { destination: e.target.value } })
@@ -359,14 +344,10 @@ export function FortiGateSettings({
                   : undefined,
               })
             }
-          />
-          SNMPv3 guidé
-        </label>
+          />{t("SNMPv3 guidé")}</label>
         {service.snmp && (
           <>
-            <label>
-              IP du gestionnaire
-              <input
+            <label>{t("IP du gestionnaire")}<input
                 value={service.snmp.manager}
                 onChange={(e) =>
                   setService({
@@ -375,9 +356,7 @@ export function FortiGateSettings({
                 }
               />
             </label>
-            <label>
-              Utilisateur SNMP
-              <input
+            <label>{t("Utilisateur SNMP")}<input
                 value={service.snmp.username}
                 onChange={(e) =>
                   setService({
@@ -386,17 +365,11 @@ export function FortiGateSettings({
                 }
               />
             </label>
-            <p>
-              Configurez les secrets directement dans FortiOS avec les
-              instructions de génération.
-            </p>
+            <p>{t("Configurez les secrets directement dans FortiOS avec les instructions de génération.")}</p>
           </>
         )}
       </details>
-      <p>
-        Le VPN demande une configuration manuelle dans FortiOS. Ne saisissez
-        aucune clé dans cet outil.
-      </p>
+      <p>{t("Le VPN demande une configuration manuelle dans FortiOS. Ne saisissez aucune clé dans cet outil.")}</p>
     </section>
   );
 }

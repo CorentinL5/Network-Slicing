@@ -1,4 +1,4 @@
-# Network Studio v6 (0.6.0)
+# Network Studio v7 (0.7.0)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -39,7 +39,7 @@ Les projets v1/v2 restent importables. Le stockage navigateur conserve les proje
 | Windows Server 2022/2025 | Adresses IPv4, DHCP, DNS, forêt AD DS, installation NPS, clients et politique RADIUS guidés, NTP, instructions pour agent SNMPv3 et collecte de journaux |
 | Debian Linux / NAS générique | Fragments d’interfaces, DHCP, BIND DNS, FreeRADIUS, Chrony NTP, Net-SNMPv3, rsyslog et partage Samba NAS |
 | UniFi et Omada | Switch L2, AP, VLAN natif et marqués, SSID, WPA2/WPA3 personnel ou entreprise, RADIUS et isolation des invités. Instructions pour le contrôleur |
-| Aruba, Alcatel-Lucent, Juniper | Profils L2 et CLI VLAN access/trunk |
+| Aruba, Alcatel-Lucent, Juniper, Huawei VRP, H3C Comware | Profils L2 et CLI VLAN access/trunk |
 | MikroTik RouterOS 7 | Profil routeur IPv4 |
 | Poste client | IPv4 statique ou DHCP, instructions de configuration |
 
@@ -53,11 +53,27 @@ La recherche CVE utilise l’API **NVD 2.0** en direct, sans clé API, et le dic
 
 ## Simulation et déploiement
 
-Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directement joignable, ACL ICMP, OSPF intra-aire approximatif et règles ICMP FortiGate avec retour stateful. La simulation ne reproduit pas l’intégralité des protocoles réels. NAT, VIP, tunnels VPN, routage BGP, convergence multi-aire, IPv6, redondance STP/LACP/VRRP, Wi-Fi et trafic applicatif ne sont pas simulés. Le relais DHCP peut être configuré mais son trafic n’est pas simulé.
+Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directement joignable, ACL ICMP, OSPF intra-aire approximatif et règles ICMP FortiGate avec retour stateful. La simulation ne reproduit pas l’intégralité des protocoles réels. NAT, VIP, tunnels VPN, routage BGP, convergence multi-aire, routage IPv6, redondance STP/LACP/VRRP, Wi-Fi et trafic applicatif ne sont pas simulés. Le relais DHCP peut être configuré mais son trafic n’est pas simulé.
 
 Aucune connexion directe aux appareils n’est effectuée. Les configurations peuvent être exportées pour le laboratoire ou pour une intervention préparée avec des essais déclarés. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
 
 ## Architecture
+
+### V7 — Conception internationale et interopérabilité
+
+- Interface avec sélecteur français/anglais, assistant, éditeur et guides pédagogiques traduits. Certains diagnostics dynamiques et documents techniques restent dans leur langue d’origine.
+- Application web installable, avec cache hors connexion après chargement du studio. Les services externes (CVE et cloud) exigent une connexion.
+- Profils de commutation L2 Huawei VRP et H3C Comware, en plus des constructeurs existants.
+- IPv6 : calcul de sous-réseaux /64, inventaire, adresses statiques, détection des doublons et simulation de chemin local par VLAN. Le routage, RA et DHCPv6 restent à développer.
+- Matrice des ACL et des règles FortiGate, création guidée de règles IPv4 ciblées avec contrôle de recouvrement, CSV.
+- Schémas L1/L2/L3 avec filtres par site et export SVG, PNG et PDF paysage A4/A3. La vue L3 inclut les liens intersites logiques.
+- Nomenclature des équipements, racks, accessoires et câbles déclarés, estimation budgétaire à prix saisis et CSV.
+- Revue locale FortiGate : nom d’hôte, état et IPv4 statique d’interface, scripts de modification et de retour ciblés.
+- Échange de fichiers NetBox par correspondances explicites et plan API JSON. Voir [le format d'échange](docs/netbox-exchange.md).
+- Exports Containerlab et Batfish pour validation externe. Les images virtuelles et correspondances de ports sont fournies par le technicien. Les scripts sont des références à adapter. Les résultats d’analyse externe restent à vérifier.
+- Le dossier ZIP inclut les schémas, inventaire IPv6, matrice des flux et nomenclature avec empreintes SHA-256.
+
+La qualification sur matériel cible, les tests effectifs Containerlab/Batfish et l’activation d’une offre Pro hébergée restent à réaliser.
 
 ### V6 — Conception, qualification et mise en service
 

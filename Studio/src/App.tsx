@@ -99,6 +99,13 @@ import { SecurityCenter } from "./components/SecurityCenter";
 import { TechnologyGuide } from "./components/TechnologyGuide";
 import { auditTopology, sitesOf, siteFor } from "./network/audit";
 import { vendors } from "./vendors";
+import { LanguageSelector, useLanguage } from "./i18n/Language";
+import { DiagramExport } from "./components/DiagramExport";
+import { FlowPolicyPanel } from "./components/FlowPolicyPanel";
+import { LabExchange } from "./components/LabExchange";
+import { Ipv6Planner } from "./components/Ipv6Planner";
+import { MaterialBudget } from "./components/MaterialBudget";
+import { NetBoxExchange } from "./components/NetBoxExchange";
 
 const kinds = {
   switch: { name: "Switch L2", icon: Server, prefix: "SW" },
@@ -170,6 +177,7 @@ function initialStore() {
   }
 }
 function DeviceNode({ data, selected }: NodeProps<NetworkNode>) {
+  const { t } = useLanguage();
   const Icon = kinds[data.kind].icon;
   return (
     <div
@@ -183,7 +191,7 @@ function DeviceNode({ data, selected }: NodeProps<NetworkNode>) {
         <div>
           <strong>{data.hostname}</strong>
           <small>
-            {kinds[data.kind].name} ·{" "}
+            {t(kinds[data.kind].name)} ·{" "}
             {data.model ?? vendors[data.vendor]?.name ?? data.vendor}
           </small>
           {typeof data.siteLabel === "string" && (
@@ -208,7 +216,7 @@ function DeviceNode({ data, selected }: NodeProps<NetworkNode>) {
           <div
             className="port-slot"
             key={p.name}
-            title={`${p.name} · ${p.mode === "access" ? `VLAN ${p.vlan}` : p.mode === "trunk" ? `Trunk ${p.allowedVlans}` : p.address || "Routé"}`}
+            title={`${p.name} · ${p.mode === "access" ? `VLAN ${p.vlan}` : p.mode === "trunk" ? `Trunk ${p.allowedVlans}` : p.address || t("Routé")}`}
           >
             <Handle
               type="source"
@@ -267,6 +275,7 @@ function ensureVendors(project: Project) {
   }
 }
 function App() {
+  const { t } = useLanguage();
   const [store, setStore] = useState<ProjectStore>(initialStore),
     [error, setError] = useState(""),
     [storageError, setStorageError] = useState(false);
@@ -274,6 +283,7 @@ function App() {
   const [wizard, setWizard] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [netboxOpen, setNetboxOpen] = useState(false);
   const active =
     store.projects.find((p) => p.id === store.activeProjectId) ??
     store.projects[0];
@@ -314,7 +324,7 @@ function App() {
     setStore((current) =>
       addProject(current, {
         id: crypto.randomUUID(),
-        name: `Projet ${current.projects.length + 1}`,
+        name: `${t("Projet")} ${current.projects.length + 1}`,
         topology: { nodes: [], edges: [] },
       }),
     );
@@ -343,12 +353,13 @@ function App() {
           </div>
           <div>
             <strong>Network Studio</strong>
-            <small>Conception réseau</small>
+            <small>{t("Conception réseau")}</small>
           </div>
         </div>
         <div className="project-controls">
+          <LanguageSelector />
           <label className="sr-only" htmlFor="projects">
-            Projet actif
+            {t("Projet actif")}
           </label>
           <select
             id="projects"
@@ -370,21 +381,21 @@ function App() {
           <button
             className="secondary"
             onClick={newProject}
-            title="Nouveau projet"
+            title={t("Nouveau projet")}
           >
             <FolderPlus size={17} />
-            <span>Nouveau</span>
+            <span>{t("Nouveau")}</span>
           </button>
           <button className="primary" onClick={() => setWizard(true)}>
             <WandSparkles size={17} />
-            <span>Assistant</span>
+            <span>{t("Assistant")}</span>
           </button>
           <button
             className="secondary"
             onClick={() => inputRef.current?.click()}
           >
             <Upload size={17} />
-            <span>Importer</span>
+            <span>{t("Importer")}</span>
           </button>
           <input
             ref={inputRef}
@@ -400,17 +411,20 @@ function App() {
             }
           >
             <Download size={17} />
-            <span>Exporter</span>
+            <span>{t("Exporter")}</span>
+          </button>
+          <button className="secondary" onClick={() => setNetboxOpen(true)}>
+            <Network size={17} /> <span>NetBox</span>
           </button>
           {cloudConfigured && (
             <button className="secondary" onClick={() => setCloudOpen(true)}>
               <Cloud size={17} />
-              <span>Cloud</span>
+              <span>{t("Cloud")}</span>
             </button>
           )}
           <button className="secondary" onClick={() => setReportOpen(true)}>
             <FileText size={17} />
-            <span>Dossier PDF</span>
+            <span>{t("Dossier PDF")}</span>
           </button>
         </div>
       </header>
@@ -431,7 +445,7 @@ function App() {
       />
       {wizard && (
         <Modal
-          title="Créer mon réseau avec l’assistant"
+          title={t("Créer mon réseau avec l’assistant")}
           close={() => setWizard(false)}
           wide
         >
@@ -454,6 +468,16 @@ function App() {
           }}
         />
       )}
+      {netboxOpen && (
+        <Modal title={t("Échange NetBox")} close={() => setNetboxOpen(false)} wide>
+          <NetBoxExchange topology={active.topology} onImport={(topology) => {
+            const project = importProject(exportProject({ id: crypto.randomUUID(), name: t("Projet importé NetBox"), topology: layoutTopology(topology) }));
+            ensureVendors(project);
+            setStore((current) => addProject(current, project));
+            setNetboxOpen(false);
+          }}/>
+        </Modal>
+      )}
       {reportOpen && (
         <ReportDialog project={active} close={() => setReportOpen(false)} />
       )}
@@ -461,10 +485,10 @@ function App() {
         <span>
           <span className="green-dot" />{" "}
           {storageError
-            ? "Stockage indisponible — exportez votre projet"
-            : "Studio local"}
+            ? t("Stockage indisponible — exportez votre projet")
+            : t("Studio local")}
         </span>
-        <span>IPv4 / IPv6 · Multiconstructeur</span>
+        <span>{t("IPv4 / IPv6 · Multiconstructeur")}</span>
       </footer>
     </div>
   );
@@ -480,6 +504,7 @@ function Workspace({
   onSave: (topology: Topology) => void;
   onRename: (name: string) => void;
 }) {
+  const { t } = useLanguage();
   const [topology, setTopology] = useState(project.topology),
     ref = useRef(project.topology),
     [history, setHistory] = useState(() =>
@@ -518,6 +543,12 @@ function Workspace({
     | "ipam"
     | "physical"
     | "monitor"
+    | "design-tools"
+    | "diagrams"
+    | "flow-policies"
+    | "ipv6"
+    | "lab"
+    | "materials"
     | null
   >(null);
   const [siteFilter, setSiteFilter] = useState("all");
@@ -910,17 +941,17 @@ function Workspace({
       <div className="workspace workspace-popup">
         <aside className="catalog">
           <div className="panel-heading">
-            <h2>Équipements</h2>
-            <span className="muted">Catalogue multiconstructeur</span>
+            <h2>{t("Équipements")}</h2>
+            <span className="muted">{t("Catalogue multiconstructeur")}</span>
           </div>
           <div className="catalog-filter">
             <label>
-              Constructeur
+              {t("Constructeur")}
               <select
                 value={vendorFilter}
                 onChange={(e) => setVendorFilter(e.target.value)}
               >
-                <option value="all">Tous</option>
+                <option value="all">{t("Tous")}</option>
                 {Object.values(vendors).map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
@@ -931,8 +962,8 @@ function Workspace({
             <div className="search-box">
               <Search size={15} />
               <input
-                aria-label="Rechercher équipement"
-                placeholder="Rechercher"
+                aria-label={t("Rechercher équipement")}
+                placeholder={t("Rechercher")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -949,7 +980,7 @@ function Workspace({
                   ...vendor.deviceKinds.map((kind) => ({
                     kind,
                     id: undefined as string | undefined,
-                    name: kinds[kind].name,
+                    name: t(kinds[kind].name),
                   })),
                   ...(vendor.profiles ?? []),
                 ]
@@ -998,7 +1029,7 @@ function Workspace({
           <div className="catalog-help">
             <Cable size={17} />
             <p>
-              Ajoutez ou glissez un équipement, puis reliez deux ports libres.
+              {t("Ajoutez ou glissez un équipement, puis reliez deux ports libres.")}
             </p>
           </div>
         </aside>
@@ -1006,7 +1037,7 @@ function Workspace({
           <div className="canvas-header">
             <div className="project-heading">
               <input
-                aria-label="Nom du projet"
+                aria-label={t("Nom du projet")}
                 value={project.name}
                 onChange={(e) =>
                   onRename(
@@ -1021,14 +1052,14 @@ function Workspace({
               </p>
             </div>
             <span className="saved">
-              {saved ? "Sauvegarde locale" : "Stockage indisponible"}
+              {saved ? t("Sauvegarde locale") : t("Stockage indisponible")}
             </span>
           </div>
           <div className="canvas-tools">
             <label className="site-select">
-              <span className="sr-only">Vue du site</span>
+              <span className="sr-only">{t("Vue du site")}</span>
               <select
-                aria-label="Vue du site"
+                aria-label={t("Vue du site")}
                 value={visibleSite}
                 onChange={(e) => {
                   setSiteFilter(e.target.value);
@@ -1039,7 +1070,7 @@ function Workspace({
                   );
                 }}
               >
-                <option value="all">Tous les sites</option>
+                <option value="all">{t("Tous les sites")}</option>
                 {sites.map((site) => (
                   <option key={site.id} value={site.id}>
                     {site.name}
@@ -1049,25 +1080,25 @@ function Workspace({
             </label>
             <button className="secondary" onClick={() => showPanel("sites")}>
               <MapPin size={17} />
-              <span>Sites</span>
+              <span>{t("Sites")}</span>
             </button>
             <button className="secondary" onClick={() => showPanel("guide")}>
               <BookOpen size={17} />
-              <span>Guide</span>
+              <span>{t("Guide")}</span>
             </button>
             <button className="secondary" onClick={() => showPanel("security")}>
               <ShieldCheck size={17} />
-              <span>Sécurité</span>
+              <span>{t("Sécurité")}</span>
               {auditCount > 0 && <b className="issue-count">{auditCount}</b>}
             </button>
             <button className="secondary" onClick={() => showPanel("change")}>
               <FileText size={17} />
-              <span>Modifier l’existant</span>
+              <span>{t("Modifier l’existant")}</span>
             </button>
             <button
               className="secondary"
-              title="Annuler"
-              aria-label="Annuler modification"
+              title={t("Annuler")}
+              aria-label={t("Annuler modification")}
               disabled={!history.past.length}
               onClick={() => restore("undo")}
             >
@@ -1075,8 +1106,8 @@ function Workspace({
             </button>
             <button
               className="secondary"
-              title="Rétablir"
-              aria-label="Rétablir modification"
+              title={t("Rétablir")}
+              aria-label={t("Rétablir modification")}
               disabled={!history.future.length}
               onClick={() => restore("redo")}
             >
@@ -1093,7 +1124,7 @@ function Workspace({
               }}
             >
               <LayoutGrid size={17} />
-              <span>Organiser</span>
+              <span>{t("Organiser")}</span>
             </button>
             <button
               className="secondary"
@@ -1103,7 +1134,7 @@ function Workspace({
               }}
             >
               <Layers size={17} />
-              <span>VLSM</span>
+              <span>{t("VLSM")}</span>
             </button>
             <button
               className="secondary"
@@ -1113,7 +1144,7 @@ function Workspace({
               }}
             >
               <Layers size={17} />
-              <span>IPAM</span>
+              <span>{t("IPAM")}</span>
             </button>
             <button
               className="secondary"
@@ -1123,7 +1154,7 @@ function Workspace({
               }}
             >
               <Server size={17} />
-              <span>Baies</span>
+              <span>{t("Baies")}</span>
             </button>
             <button
               className="secondary"
@@ -1133,18 +1164,22 @@ function Workspace({
               }}
             >
               <Activity size={17} />
-              <span>Supervision</span>
+              <span>{t("Supervision")}</span>
             </button>
             <button className="secondary" onClick={() => open("simulation")}>
               <Activity size={17} />
-              <span>Simuler</span>
+              <span>{t("Simuler")}</span>
               {issues.length > 0 && (
                 <b className="issue-count">{issues.length}</b>
               )}
             </button>
+            <button className="secondary" onClick={() => showPanel("design-tools")}>
+              <Layers size={17} />
+              <span>{t("Outils de conception")}</span>
+            </button>
             <button className="primary generate" onClick={reviewDeployment}>
               <Code2 size={18} />
-              <span>Vérifier et préparer</span>
+              <span>{t("Vérifier et préparer")}</span>
             </button>
           </div>
           <div
@@ -1191,7 +1226,7 @@ function Workspace({
           {error && !dialog && (
             <div role="alert" className="error canvas-error">
               {error}
-              <button onClick={() => setError("")} aria-label="Fermer">
+              <button onClick={() => setError("")} aria-label={t("Fermer")}>
                 <X size={16} />
               </button>
             </div>
@@ -1223,13 +1258,13 @@ function Workspace({
         </Modal>
       )}
       {panel === "sites" && (
-        <Modal title="Gestion multisite" close={() => setPanel(null)} wide>
+        <Modal title={t("Gestion multisite")} close={() => setPanel(null)} wide>
           <SiteManager topology={topology} change={save} />
         </Modal>
       )}
       {panel === "ipam" && (
         <Modal
-          title="IPAM — inventaire des adresses IPv4"
+          title={t("IPAM — inventaire des adresses IPv4")}
           close={() => setPanel(null)}
           wide
         >
@@ -1238,7 +1273,7 @@ function Workspace({
       )}
       {panel === "physical" && (
         <Modal
-          title="Infrastructure physique"
+          title={t("Infrastructure physique")}
           close={() => setPanel(null)}
           wide
         >
@@ -1246,13 +1281,13 @@ function Workspace({
         </Modal>
       )}
       {panel === "monitor" && (
-        <Modal title="Supervision réseau" close={() => setPanel(null)} wide>
+        <Modal title={t("Supervision réseau")} close={() => setPanel(null)} wide>
           <MonitorPanel />
         </Modal>
       )}
       {(panel === "security" || panel === "change") && (
         <Modal
-          title={panel === "change" ? "Modifier un réseau existant" : "Centre de sécurité et vérifications"}
+          title={t(panel === "change" ? "Modifier un réseau existant" : "Centre de sécurité et vérifications")}
           close={() => setPanel(null)}
           wide
         >
@@ -1265,9 +1300,51 @@ function Workspace({
           />
         </Modal>
       )}
+      {panel === "design-tools" && (
+        <Modal title={t("Outils de conception")} close={() => setPanel(null)} wide>
+          <div className="design-tools-grid">
+            {([
+              ["ipv6", "Planification IPv6", "Sous-réseaux, adressage et vérification locale"],
+              ["flow-policies", "Matrice des flux", "Règles de sécurité et création de flux guidée"],
+              ["diagrams", "Schémas réseau L1 / L2 / L3", "Prévisualisation et exports SVG, PNG et PDF"],
+              ["materials", "Nomenclature et budget", "Matériel, câblage, PoE et prix unitaires"],
+              ["lab", "Laboratoires et validation externe", "Exports Containerlab et Batfish"],
+            ] as const).map(([id, title, description]) => (
+              <button className="scenario-option" key={id} onClick={() => showPanel(id)}>
+                <strong>{t(title)}</strong><small>{t(description)}</small>
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {panel === "diagrams" && (
+        <Modal title={t("Schémas réseau L1 / L2 / L3")} close={() => setPanel(null)} wide>
+          <DiagramExport project={{ ...project, topology }}/>
+        </Modal>
+      )}
+      {panel === "flow-policies" && (
+        <Modal title={t("Matrice des flux")} close={() => setPanel(null)} wide>
+          <FlowPolicyPanel topology={topology} update={updateDeviceById} download={download}/>
+        </Modal>
+      )}
+      {panel === "ipv6" && (
+        <Modal title={t("Planification IPv6")} close={() => setPanel(null)} wide>
+          <Ipv6Planner topology={topology} onChange={save}/>
+        </Modal>
+      )}
+      {panel === "lab" && (
+        <Modal title={t("Laboratoires et validation externe")} close={() => setPanel(null)} wide>
+          <LabExchange project={{ ...project, topology }}/>
+        </Modal>
+      )}
+      {panel === "materials" && (
+        <Modal title={t("Nomenclature et budget")} close={() => setPanel(null)} wide>
+          <MaterialBudget topology={topology}/>
+        </Modal>
+      )}
       {panel === "guide" && (
         <Modal
-          title="Guide réseau pour débutants"
+          title={t("Guide réseau pour débutants")}
           close={() => setPanel(null)}
           wide
         >
@@ -1285,17 +1362,17 @@ function Workspace({
             <div className="modal-header">
               <h2>
                 {
-                  {
+                  t({
                     preparation: "Préparer la mise en service",
                     scripts: "Scripts et guides réseau",
                     plan: "Plan d’adressage VLSM",
                     simulation: "Simulation de connectivité",
-                  }[dialog]
+                  }[dialog])
                 }
               </h2>
               <button
                 className="icon-button"
-                aria-label="Fermer"
+                aria-label={t("Fermer")}
                 onClick={() => open(null)}
               >
                 <X size={21} />
@@ -1352,7 +1429,7 @@ function Workspace({
                   <p className="muted">{configs[configIndex].instructions}</p>
                 )}
                 <div className="modal-actions">
-                  <button className="secondary" onClick={reviewDeployment}>Retour aux contrôles</button>
+                  <button className="secondary" onClick={reviewDeployment}>{t("Retour aux contrôles")}</button>
                   <button
                     className="secondary"
                     onClick={async () => {
@@ -1366,7 +1443,7 @@ function Workspace({
                       }
                     }}
                   >
-                    {copied ? "Copié" : "Copier"}
+                    {t(copied ? "Copié" : "Copier")}
                   </button>
                   <button
                     className="secondary"
@@ -1382,12 +1459,12 @@ function Workspace({
                   </button>
                   {dossierDownload ? (
                     <a className="primary report-download" href={dossierDownload.url} download={dossierDownload.filename}>
-                      <Download size={16} /> Télécharger le ZIP
+                      <Download size={16} /> {t("Télécharger le ZIP")}
                     </a>
                   ) : (
                     <button className="primary" onClick={zip} disabled={exportingDossier}>
                       <Download size={16} />
-                      {exportingDossier ? "Préparation du dossier…" : qualificationMode === "lab" ? "Préparer le ZIP laboratoire" : "Préparer le ZIP intervention"}
+                      {t(exportingDossier ? "Préparation du dossier…" : qualificationMode === "lab" ? "Préparer le ZIP laboratoire" : "Préparer le ZIP intervention")}
                     </button>
                   )}
                 </div>

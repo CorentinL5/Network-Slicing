@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n/Language";
 import { useState } from "react";
 import { Plus, X, Trash2 } from "lucide-react";
 import type { AccessList, Address, Device, Port } from "../network/model";
@@ -20,13 +21,14 @@ function Text({
   change: (value: string) => void;
   placeholder?: string;
 }) {
+  const { t } = useLanguage();
   return (
     <label>
-      {label}
+      {t(label)}
       <input
         value={value}
         onChange={(event) => change(event.target.value)}
-        placeholder={placeholder}
+        placeholder={placeholder ? t(placeholder) : undefined}
       />
     </label>
   );
@@ -44,9 +46,10 @@ function Num({
   min?: number;
   max?: number;
 }) {
+  const { t } = useLanguage();
   return (
     <label>
-      {label}
+      {t(label)}
       <input
         type="number"
         min={min}
@@ -69,6 +72,7 @@ function Check({
   value: boolean;
   change: (value: boolean) => void;
 }) {
+  const { t } = useLanguage();
   return (
     <label className="check">
       <input
@@ -76,21 +80,23 @@ function Check({
         checked={value}
         onChange={(e) => change(e.target.checked)}
       />
-      {label}
+      {t(label)}
     </label>
   );
 }
 function Add({ label, action }: { label: string; action: () => void }) {
+  const { t } = useLanguage();
   return (
     <button className="secondary full" onClick={action}>
       <Plus size={15} />
-      {label}
+      {t(label)}
     </button>
   );
 }
 function Remove({ label, action }: { label: string; action: () => void }) {
+  const { t } = useLanguage();
   return (
-    <button className="icon-button" onClick={action} aria-label={label}>
+    <button className="icon-button" onClick={action} aria-label={t(label)}>
       <X size={15} />
     </button>
   );
@@ -138,6 +144,7 @@ export function DeviceSettings({
   change: (patch: Partial<Device>) => void;
   onRemove: () => void;
 }) {
+  const { t } = useLanguage();
   const [portIndex, setPortIndex] = useState(0);
   const [assignmentError, setAssignmentError] = useState("");
   const port = device.ports[portIndex];
@@ -199,15 +206,12 @@ export function DeviceSettings({
       />
       {l2 && (
         <section>
-          <h3>VLAN</h3>
-          <p className="field-help">
-            Séparez les utilisateurs, invités et services en réseaux distincts.
-            Attribuez ensuite les VLAN aux ports.
-          </p>
+          <h3>{t("VLAN")}</h3>
+          <p className="field-help">{t("Séparez les utilisateurs, invités et services en réseaux distincts. Attribuez ensuite les VLAN aux ports.")}</p>
           {vlans.map((v, i) => (
             <div className="vlan-row" key={i}>
               <input
-                aria-label="Identifiant VLAN"
+                aria-label={t("Identifiant VLAN")}
                 type="number"
                 min={2}
                 max={4094}
@@ -224,7 +228,7 @@ export function DeviceSettings({
                 }}
               />
               <input
-                aria-label="Nom VLAN"
+                aria-label={t("Nom VLAN")}
                 value={v.name}
                 onChange={(e) =>
                   change({
@@ -251,11 +255,8 @@ export function DeviceSettings({
       )}
       {device.kind === "ap" && (
         <section>
-          <h3>Réseaux Wi-Fi</h3>
-          <p className="field-help">
-            Un SSID est le nom du Wi-Fi. Choisissez un VLAN, une
-            authentification, et isolez les invités.
-          </p>
+          <h3>{t("Réseaux Wi-Fi")}</h3>
+          <p className="field-help">{t("Un SSID est le nom du Wi-Fi. Choisissez un VLAN, une authentification, et isolez les invités.")}</p>
           <Check
             label="Adresse de gestion fixe"
             value={!!device.management}
@@ -308,9 +309,7 @@ export function DeviceSettings({
                   })
                 }
               />
-              <label>
-                VLAN
-                <select
+              <label>{t("VLAN")}<select
                   value={ssid.vlan}
                   onChange={(e) =>
                     change({
@@ -329,9 +328,7 @@ export function DeviceSettings({
                   ))}
                 </select>
               </label>
-              <label>
-                Sécurité Wi-Fi
-                <select
+              <label>{t("Sécurité Wi-Fi")}<select
                   value={ssid.security ?? "wpa2-personal"}
                   onChange={(e) =>
                     change({
@@ -342,14 +339,10 @@ export function DeviceSettings({
                     })
                   }
                 >
-                  <option value="wpa2-personal">WPA2 personnel</option>
-                  <option value="wpa3-personal">WPA3 personnel</option>
-                  <option value="wpa2-enterprise">
-                    WPA2 entreprise (RADIUS)
-                  </option>
-                  <option value="wpa3-enterprise">
-                    WPA3 entreprise (RADIUS)
-                  </option>
+                  <option value="wpa2-personal">{t("WPA2 personnel")}</option>
+                  <option value="wpa3-personal">{t("WPA3 personnel")}</option>
+                  <option value="wpa2-enterprise">{t("WPA2 entreprise (RADIUS)")}</option>
+                  <option value="wpa3-enterprise">{t("WPA3 entreprise (RADIUS)")}</option>
                 </select>
               </label>
               {ssid.security?.endsWith("enterprise") && (
@@ -399,14 +392,9 @@ export function DeviceSettings({
       )}
       {port && (
         <section>
-          <h3>Interfaces</h3>
-          <p className="field-help">
-            Chaque port relie un équipement. Configurez son adresse ou son VLAN
-            selon son rôle.
-          </p>
-          <label>
-            Port
-            <select
+          <h3>{t("Interfaces")}</h3>
+          <p className="field-help">{t("Chaque port relie un équipement. Configurez son adresse ou son VLAN selon son rôle.")}</p>
+          <label>{t("Port")}<select
               value={portIndex}
               onChange={(e) => setPortIndex(Number(e.target.value))}
             >
@@ -419,23 +407,19 @@ export function DeviceSettings({
           </label>
           {l2 ? (
             <>
-              <label>
-                Mode
-                <select
+              <label>{t("Mode")}<select
                   disabled={device.kind === "ap"}
                   value={port.mode}
                   onChange={(e) =>
                     updatePort({ mode: e.target.value as Port["mode"] })
                   }
                 >
-                  <option value="access">Access</option>
-                  <option value="trunk">Trunk</option>
+                  <option value="access">{t("Access")}</option>
+                  <option value="trunk">{t("Trunk")}</option>
                 </select>
               </label>
               {port.mode === "access" ? (
-                <label>
-                  VLAN access
-                  <select
+                <label>{t("VLAN access")}<select
                     value={port.vlan}
                     onChange={(e) =>
                       updatePort({ vlan: Number(e.target.value) })
@@ -459,9 +443,7 @@ export function DeviceSettings({
               )}
               {port.mode === "trunk" &&
                 ["cisco", "unifi", "omada"].includes(device.vendor) && (
-                  <label>
-                    VLAN natif (trafic non marqué)
-                    <select
+                  <label>{t("VLAN natif (trafic non marqué)")}<select
                       value={port.nativeVlan ?? 1}
                       onChange={(e) =>
                         updatePort({ nativeVlan: Number(e.target.value) })
@@ -638,7 +620,7 @@ export function DeviceSettings({
                 />
               </details>
               <details>
-                <summary>Options de routage</summary>
+                <summary>{t("Options de routage")}</summary>
                 <Check
                   label="Participer à OSPF"
                   value={port.ospfArea !== undefined}
@@ -654,23 +636,19 @@ export function DeviceSettings({
                     max={4294967295}
                   />
                 )}
-                <label>
-                  ACL entrante
-                  <select
+                <label>{t("ACL entrante")}<select
                     value={port.aclIn ?? ""}
                     onChange={(e) =>
                       updatePort({ aclIn: e.target.value || undefined })
                     }
                   >
-                    <option value="">Aucune</option>
+                    <option value="">{t("Aucune")}</option>
                     {acls.map((acl, i) => (
                       <option key={i}>{acl.name}</option>
                     ))}
                   </select>
                 </label>
-                <label>
-                  Rôle NAT
-                  <select
+                <label>{t("Rôle NAT")}<select
                     value={port.natRole ?? ""}
                     onChange={(e) =>
                       updatePort({
@@ -679,9 +657,9 @@ export function DeviceSettings({
                       })
                     }
                   >
-                    <option value="">Aucun</option>
-                    <option value="inside">Inside</option>
-                    <option value="outside">Outside</option>
+                    <option value="">{t("Aucun")}</option>
+                    <option value="inside">{t("Inside")}</option>
+                    <option value="outside">{t("Outside")}</option>
                   </select>
                 </label>
               </details>
@@ -691,14 +669,11 @@ export function DeviceSettings({
       )}
       {(routedServices || server) && (
         <section>
-          <h3>Services réseau</h3>
+          <h3>{t("Services réseau")}</h3>
           {routedServices && (
             <details>
               <summary>Routes statiques ({routes.length})</summary>
-              <p className="field-help">
-                Indiquez le réseau distant et l'adresse IP de la passerelle
-                suivante. 0.0.0.0/0 est la route par défaut.
-              </p>
+              <p className="field-help">{t("Indiquez le réseau distant et l'adresse IP de la passerelle suivante. 0.0.0.0/0 est la route par défaut.")}</p>
               {routes.map((route, i) => (
                 <div className="settings-card" key={i}>
                   <div className="card-title">
@@ -747,11 +722,7 @@ export function DeviceSettings({
           )}
           <details>
             <summary>DHCP ({pools.length} pools)</summary>
-            <p className="field-help">
-              Distribuez automatiquement les adresses. Réservez les adresses
-              fixes des serveurs, de la passerelle et des équipements de gestion
-              hors de la plage.
-            </p>
+            <p className="field-help">{t("Distribuez automatiquement les adresses. Réservez les adresses fixes des serveurs, de la passerelle et des équipements de gestion hors de la plage.")}</p>
             {pools.map((pool, i) => (
               <div className="settings-card" key={i}>
                 <div className="card-title">
@@ -819,9 +790,7 @@ export function DeviceSettings({
               }
             />
             {plan.length > 0 && (
-              <label>
-                Créer un pool depuis le plan
-                <select
+              <label>{t("Créer un pool depuis le plan")}<select
                   value=""
                   onChange={(e) => {
                     if (!e.target.value) return;
@@ -858,11 +827,8 @@ export function DeviceSettings({
           </details>
           {routedServices && (
             <details>
-              <summary>OSPF</summary>
-              <p className="field-help">
-                Les routeurs apprennent automatiquement les réseaux. Activez
-                OSPF et choisissez ensuite les interfaces participantes.
-              </p>
+              <summary>{t("OSPF")}</summary>
+              <p className="field-help">{t("Les routeurs apprennent automatiquement les réseaux. Activez OSPF et choisissez ensuite les interfaces participantes.")}</p>
               <Check
                 label="Activer OSPF"
                 value={!!device.ospf}
@@ -900,10 +866,7 @@ export function DeviceSettings({
             <>
               <details>
                 <summary>ACL ({acls.length})</summary>
-                <p className="field-help">
-                  Une ACL autorise ou refuse les paquets en fonction des règles,
-                  dans l’ordre défini.
-                </p>
+                <p className="field-help">{t("Une ACL autorise ou refuse les paquets en fonction des règles, dans l’ordre défini.")}</p>
                 {acls.map((acl, i) => (
                   <div className="settings-card" key={i}>
                     <div className="card-title">
@@ -932,9 +895,7 @@ export function DeviceSettings({
                             }
                           />
                         </div>
-                        <label>
-                          Action
-                          <select
+                        <label>{t("Action")}<select
                             value={rule.action}
                             onChange={(e) =>
                               updateAcl(i, {
@@ -946,13 +907,11 @@ export function DeviceSettings({
                               })
                             }
                           >
-                            <option value="permit">Permit</option>
-                            <option value="deny">Deny</option>
+                            <option value="permit">{t("Permit")}</option>
+                            <option value="deny">{t("Deny")}</option>
                           </select>
                         </label>
-                        <label>
-                          Protocole
-                          <select
+                        <label>{t("Protocole")}<select
                             value={rule.protocol}
                             onChange={(e) =>
                               updateAcl(i, {
@@ -1026,11 +985,8 @@ export function DeviceSettings({
                 />
               </details>
               <details>
-                <summary>NAT overload</summary>
-                <p className="field-help">
-                  Permet à plusieurs adresses privées de partager l’adresse IP
-                  de sortie. Définissez les rôles inside et outside des ports.
-                </p>
+                <summary>{t("NAT overload")}</summary>
+                <p className="field-help">{t("Permet à plusieurs adresses privées de partager l’adresse IP de sortie. Définissez les rôles inside et outside des ports.")}</p>
                 <Check
                   label="Activer NAT"
                   value={!!device.nat}
@@ -1065,9 +1021,7 @@ export function DeviceSettings({
                         })
                       }
                     />
-                    <label>
-                      Interface externe
-                      <select
+                    <label>{t("Interface externe")}<select
                         value={device.nat.outside}
                         onChange={(e) =>
                           change({
@@ -1092,27 +1046,23 @@ export function DeviceSettings({
       {advanced && <NetworkServicesSettings device={device} change={change} />}
       {cisco && l2 && (
         <section>
-          <h3>Commutation avancée</h3>
-          <label>
-            Spanning Tree
-            <select
+          <h3>{t("Commutation avancée")}</h3>
+          <label>{t("Spanning Tree")}<select
               value={device.stp ?? ""}
               onChange={(e) =>
                 change({ stp: (e.target.value || undefined) as Device["stp"] })
               }
             >
-              <option value="">Par défaut</option>
-              <option value="rapid-pvst">Rapid PVST+</option>
-              <option value="pvst">PVST+</option>
+              <option value="">{t("Par défaut")}</option>
+              <option value="rapid-pvst">{t("Rapid PVST+")}</option>
+              <option value="pvst">{t("PVST+")}</option>
             </select>
           </label>
           <details>
             <summary>EtherChannel ({bundles.length})</summary>
             {bundles.map((bundle, i) => (
               <div className="settings-card" key={i}>
-                <div className="card-title">
-                  Groupe LACP
-                  <Remove
+                <div className="card-title">{t("Groupe LACP")}<Remove
                     label="Supprimer groupe"
                     action={() => change({ bundles: remove(bundles, i) })}
                   />
@@ -1157,9 +1107,7 @@ export function DeviceSettings({
         </section>
       )}
       <button className="danger full" onClick={onRemove}>
-        <Trash2 size={16} />
-        Supprimer l’équipement
-      </button>
+        <Trash2 size={16} />{t("Supprimer l’équipement")}</button>
     </div>
   );
 }

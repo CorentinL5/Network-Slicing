@@ -1,3 +1,4 @@
+import { useLanguage } from "../i18n/Language";
 import { useState } from "react";
 import { BookOpen, Settings2, ClipboardCheck } from "lucide-react";
 import type { Device } from "../network/model";
@@ -28,6 +29,7 @@ export function DeviceEditor({
   change: (patch: Partial<Device>) => void;
   onRemove: () => void;
 }) {
+  const { t } = useLanguage();
   const [tab, setTab] = useState<"settings" | "guide" | "verify">("settings"),
     [mode, setMode] = useState<"guided" | "advanced">("guided");
   const compatibility = assessDeviceCompatibility(device, vendors);
@@ -38,23 +40,17 @@ export function DeviceEditor({
           className={tab === "settings" ? "active" : ""}
           onClick={() => setTab("settings")}
         >
-          <Settings2 size={16} />
-          Configuration
-        </button>
+          <Settings2 size={16} />{t("Configuration")}</button>
         <button
           className={tab === "guide" ? "active" : ""}
           onClick={() => setTab("guide")}
         >
-          <BookOpen size={16} />
-          Comprendre
-        </button>
+          <BookOpen size={16} />{t("Comprendre")}</button>
         <button
           className={tab === "verify" ? "active" : ""}
           onClick={() => setTab("verify")}
         >
-          <ClipboardCheck size={16} />
-          Vérifier
-        </button>
+          <ClipboardCheck size={16} />{t("Vérifier")}</button>
       </div>
       {tab === "settings" && (
         <>
@@ -62,29 +58,18 @@ export function DeviceEditor({
             <button
               className={mode === "guided" ? "active" : ""}
               onClick={() => setMode("guided")}
-            >
-              Mode guidé
-            </button>
+            >{t("Mode guidé")}</button>
             <button
               className={mode === "advanced" ? "active" : ""}
               onClick={() => setMode("advanced")}
-            >
-              Mode avancé
-            </button>
+            >{t("Mode avancé")}</button>
           </div>
           <div className="guide-note">
-            <strong>Commencez ici</strong>
-            <p>
-              Choisissez le site, renseignez la version du système, puis
-              configurez les interfaces et services utiles. Vous pouvez
-              consulter les explications à tout moment. Les modifications sont
-              sauvegardées dans le projet.
-            </p>
+            <strong>{t("Commencez ici")}</strong>
+            <p>{t("Choisissez le site, renseignez la version du système, puis configurez les interfaces et services utiles. Vous pouvez consulter les explications à tout moment. Les modifications sont sauvegardées dans le projet.")}</p>
           </div>
           <div className="settings-grid">
-            <label>
-              Site
-              <select
+            <label>{t("Site")}<select
                 value={siteId}
                 onChange={(e) => change({ siteId: e.target.value })}
               >
@@ -95,14 +80,12 @@ export function DeviceEditor({
                 ))}
               </select>
             </label>
-            <label>
-              Version / firmware
-              <input
+            <label>{t("Version / firmware")}<input
                 value={device.firmware ?? ""}
                 onChange={(e) =>
                   change({ firmware: e.target.value, cpe: undefined })
                 }
-                placeholder="Version exacte, ex. 17.9.4"
+                placeholder={t("Version exacte, ex. 17.9.4")}
               />
             </label>
           </div>
@@ -119,8 +102,8 @@ export function DeviceEditor({
       {tab === "verify" && (
         <>
           <div className="compatibility-summary">
-            <strong>Qualification du matériel et de la version</strong>
-            <p className="muted">Les capacités déclarées décrivent les générateurs. Pour une intervention, consignez un essai réussi sur le modèle et la version réels.</p>
+            <strong>{t("Qualification du matériel et de la version")}</strong>
+            <p className="muted">{t("Les capacités déclarées décrivent les générateurs. Pour une intervention, consignez un essai réussi sur le modèle et la version réels.")}</p>
             <ul>
               {qualificationForDevice(device.hostname, device).features.map((feature) => (
                 <li key={feature.capability}>{feature.label} — {coverageLabels[feature.mode]}</li>
@@ -128,7 +111,7 @@ export function DeviceEditor({
             </ul>
           </div>
           <div className="compatibility-summary">
-            <strong>Compatibilité du profil</strong>
+            <strong>{t("Compatibilité du profil")}</strong>
             <p>
               {
                 {
@@ -149,8 +132,8 @@ export function DeviceEditor({
                 <table>
                   <thead>
                     <tr>
-                      <th>Fonction</th>
-                      <th>Couverture du générateur</th>
+                      <th>{t("Fonction")}</th>
+                      <th>{t("Couverture du générateur")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -171,11 +154,7 @@ export function DeviceEditor({
               </div>
             )}
           </div>
-          <p>
-            Après installation, vérifiez l’état de l’équipement avec ces
-            commandes de lecture seule. La fenêtre Sécurité permet d’analyser
-            les résultats localement.
-          </p>
+          <p>{t("Après installation, vérifiez l’état de l’équipement avec ces commandes de lecture seule. La fenêtre Sécurité permet d’analyser les résultats localement.")}</p>
           <pre className="verification-output">
             {verificationCommands(device).join("\n")}
           </pre>

@@ -6,6 +6,7 @@ import {
   type DhcpPool,
 } from "./model.ts";
 import { type Topology, type NetworkNode } from "./projects.ts";
+import { ipv6Inventory, ipv6Network, parseIpv6, parseIpv6Cidr } from "./ipv6.ts";
 import {
   contains,
   validateHost,
@@ -185,12 +186,59 @@ function resolveEndpoints(topology: Topology): Endpoint[] {
   }
   return list;
 }
+
+/** Check a directly connected IPv6 path only. Routed IPv6 is not modeled. */
+export function simulateIpv6(
+  topology: Topology,
+  sourceNodeId: string,
+  sourcePortName: string,
+  targetAddress: string,
+): SimulationResult {
+  const result = (status: SimulationResult["status"], message: string, path: string[] = []): SimulationResult =>
+    ({ status, message, path, reachable: status === "reachable" });
+  const sourceNode = topology.nodes.find(node => node.id === sourceNodeId);
+  const sourcePort = sourceNode?.data.ports.find(port => port.name === sourcePortName);
+  if (!sourceNode || !sourcePort?.enabled || !sourcePort.ipv6)
+    return result("unknown", "Choisissez une interface IPv6 active.");
+  try {
+    const sourceEntry = ipv6Inventory(topology).find(entry => entry.nodeId === sourceNodeId && entry.port === sourcePortName);
+    if (sourceEntry?.error) return result("unknown", sourceEntry.error);
+    const source = parseIpv6Cidr(sourcePort.ipv6);
+    const target = parseIpv6(targetAddress.trim());
+    if (source.address === target) return result("reachable", "Adresse locale.", [sourceNodeId]);
+    const matches = ipv6Inventory(topology).filter(entry => {
+      if (!entry.enabled || entry.error) return false;
+      return parseIpv6Cidr(entry.cidr).address === target;
+    });
+    if (matches.length !== 1)
+      return result("unknown", matches.length ? "Adresse cible ambiguë." : "Adresse cible absente de la topologie.");
+    const entry = matches[0];
+    const targetNode = topology.nodes.find(node => node.id === entry.nodeId)!;
+    const targetPort = targetNode.data.ports.find(port => port.name === entry.port)!;
+    const targetCidr = parseIpv6Cidr(entry.cidr);
+    if (ipv6Network(target, source.prefix) !== source.network ||
+        ipv6Network(source.address, targetCidr.prefix) !== targetCidr.network)
+      return result("unknown", "Les sous-réseaux diffèrent. Le routage IPv6 et les annonces de routeur ne sont pas simulés.");
+    const endpoint = (node: NetworkNode, port: Port): Endpoint =>
+      ({ node, port, tag: 0, address: "", prefix: 0 });
+    const path = linkPath(topology, endpoint(sourceNode, sourcePort), endpoint(targetNode, targetPort));
+    return path
+      ? result("reachable", "Chemin de niveau 2 disponible selon la topologie.", path)
+      : result("blocked", "Aucun chemin de niveau 2 actif entre ces interfaces.");
+  } catch (error) {
+    return result("unknown", (error as Error).message);
+  }
+}
 export function diagnose(topology: Topology): Diagnostic[] {
   const issues: Diagnostic[] = [];
   const error = (message: string) =>
     issues.push({ severity: "error", message });
   const warn = (message: string) =>
     issues.push({ severity: "warning", message });
+  for (const entry of ipv6Inventory(topology)) {
+    if (entry.error) error(`${entry.device} ${entry.port} : ${entry.error}`);
+    if (entry.duplicate) error(`${entry.device} ${entry.port} : IPv6 déjà utilisée par ${entry.duplicate}.`);
+  }
   const addresses = new Map<string, string>();
   const names = new Set<string>();
   for (const node of topology.nodes) {

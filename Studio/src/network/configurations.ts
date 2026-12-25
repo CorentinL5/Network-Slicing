@@ -2,6 +2,7 @@ import { zipSync, strToU8 } from "fflate";
 import type { Configuration, Device } from "./model.ts";
 import { subnetMask } from "./model.ts";
 import { buildIpamInventory } from "./ipam.ts";
+import { parseIpv6Cidr } from "./ipv6.ts";
 import { buildDeploymentDependencies, type DeploymentDependency } from "./deploymentDependencies.ts";
 import { summarizePhysical } from "./physical.ts";
 import { qualificationMatrix } from "./qualification.ts";
@@ -32,13 +33,17 @@ function clientConfig(device: Device): Configuration {
         `Masque : ${subnetMask(port.prefix)}`,
         `Passerelle : ${port.gateway || "non définie"}`,
       );
-    else lines.push("Adresse non définie.");
+    else lines.push("Adresse IPv4 non définie.");
+    if (port.ipv6) {
+      parseIpv6Cidr(port.ipv6);
+      lines.push(`IPv6 statique : ${port.ipv6} (vérifier le préfixe et les paramètres de passerelle IPv6 localement).`);
+    }
   }
   return {
     filename: `${device.hostname}.md`,
     text: lines.join("\n") + "\n",
     instructions:
-      "Appliquez ces paramètres IPv4 dans les propriétés réseau de Windows ou Linux.",
+      "Appliquez ces paramètres dans les propriétés réseau de Windows ou Linux.",
   };
 }
 export interface PreparationFinding {
@@ -118,7 +123,7 @@ export function prepareDeployment(topology: Topology) {
       stage: graph.stages.get(id),
     };
   });
-  const filenames = new Set(["deploiement.md", "verification.md", "inventaire.md", "topologie.json", "dossier.pdf", "manifeste.json", "recette.csv", "cablage.csv", "qualification.md", "intervention.md", "dependances.csv"]);
+  const filenames = new Set(["deploiement.md", "verification.md", "inventaire.md", "topologie.json", "dossier.pdf", "manifeste.json", "recette.csv", "cablage.csv", "qualification.md", "intervention.md", "dependances.csv", "matrice-flux.csv", "inventaire-ipv6.csv", "nomenclature.csv", "schema-l1.pdf", "schema-l1.svg", "schema-l2.svg", "schema-l3.svg"]);
   for (const { configuration } of devices) {
     if (!configuration) continue;
     const filename = configuration.filename.toLowerCase();

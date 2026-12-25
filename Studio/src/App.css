@@ -1502,3 +1502,17 @@ th {
 .preparation-devices details li { border: 0; padding: 2px 0; }
 .qualification-evidence { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); padding: 12px; margin-top: 10px; border: 1px solid #d6e0ec; border-radius: 8px; }
 .qualification-confirm { display: flex; align-items: flex-start; gap: 8px; grid-column: 1 / -1; }
+
+.design-tools-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(230px,1fr)); gap: 12px; }
+.design-tools-grid .scenario-option { align-items: flex-start; text-align: left; }
+.diagram-preview { max-height: 62vh; overflow: auto; background: #e8eef5; border: 1px solid #d5e0ec; border-radius: 10px; }
+.diagram-preview img { width: 100%; height: auto; display: block; }
+.flow-table { overflow-x: auto; }
+.flow-table table, .material-budget table { border-collapse: collapse; width: 100%; }
+.flow-table th, .flow-table td, .material-budget td, .material-budget th { padding: 8px; border-bottom: 1px solid #d5e0ec; text-align: left; }
+.flow-table th, .material-budget th { background: #edf2f8; }
+.flow-services { display: flex; flex-wrap: wrap; gap: 10px; border: 1px solid #d5e0ec; border-radius: 8px; margin: 12px 0; padding: 12px; }
+.flow-policy .settings-card, .lab-exchange .settings-card { margin: 12px 0; padding: 12px; }
+.ipv6-planner { display: grid; gap: 8px; }
+
+.netbox-exchange fieldset { display: grid; gap: 8px; padding: 10px; margin: 10px 0; border: 1px solid #d5e0ec; border-radius: 8px; }

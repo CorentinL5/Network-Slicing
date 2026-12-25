@@ -1,3 +1,5 @@
+import { guideEnglish } from "../i18n/guideEnglish";
+import { useLanguage } from "../i18n/Language";
 import { useState } from "react";
 import type { Device } from "../network/model";
 const glossary = [
@@ -161,42 +163,41 @@ const glossary = [
   },
 ];
 export function TechnologyGuide({ device }: { device?: Device }) {
+  const { t, language } = useLanguage();
   const [query, setQuery] = useState("");
   return (
     <div className="technology-guide">
       <div className="guide-note">
         <strong>
           {device
-            ? `Configurer ${device.hostname} en quelques étapes`
-            : "Comprendre le réseau"}
+            ? language === "en" ? `Configure ${device.hostname} in a few steps` : `Configurer ${device.hostname} en quelques étapes`
+            : t("Comprendre le réseau")}
         </strong>
         <p>
           {device
-            ? "Commencez par le rôle de l’équipement, son adresse et ses ports. Ajoutez uniquement les services nécessaires. Les paramètres détaillés se trouvent dans les onglets de configuration."
-            : "Chaque fiche explique le rôle, une situation d’utilisation et les premières étapes de configuration."}
+            ? t("Commencez par le rôle de l’équipement, son adresse et ses ports. Ajoutez uniquement les services nécessaires. Les paramètres détaillés se trouvent dans les onglets de configuration.")
+            : t("Chaque fiche explique le rôle, une situation d’utilisation et les premières étapes de configuration.")}
         </p>
       </div>
-      <label>
-        Rechercher une technologie
-        <input
+      <label>{t("Rechercher une technologie")}<input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="NAT, OSPF, DHCP…"
         />
       </label>
       {glossary
-        .filter((t) =>
-          `${t.name} ${t.meaning}`.toLowerCase().includes(query.toLowerCase()),
+        .filter((topic) =>
+          `${topic.name} ${topic.meaning} ${guideEnglish[topic.name]?.[0] ?? ""}`.toLowerCase().includes(query.toLowerCase()),
         )
-        .map((t) => (
-          <details className="guide-topic" key={t.name}>
-            <summary>{t.name}</summary>
-            <p>{t.meaning}</p>
+        .map((topic) => (
+          <details className="guide-topic" key={topic.name}>
+            <summary>{language === "en" ? t(topic.name) : topic.name}</summary>
+            <p>{language === "en" ? guideEnglish[topic.name]?.[0] ?? topic.meaning : topic.meaning}</p>
             <p>
-              <strong>Exemple.</strong> {t.example}
+              <strong>{t("Exemple.")}</strong> {language === "en" ? guideEnglish[topic.name]?.[1] ?? topic.example : topic.example}
             </p>
             <p>
-              <strong>Comment faire.</strong> {t.steps}
+              <strong>{t("Comment faire.")}</strong> {language === "en" ? guideEnglish[topic.name]?.[2] ?? topic.steps : topic.steps}
             </p>
           </details>
         ))}

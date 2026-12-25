@@ -123,6 +123,45 @@ function switchAdapter(
 }
 
 const cxPorts = Array.from({ length: 8 }, (_, i) => `1/1/${i + 1}`);
+
+// These profiles target a clean Layer 2 switch. Commands are not a migration
+// from an arbitrary existing interface configuration.
+// Huawei VRP: info.support.huawei.com, S series port link-type/default VLAN.
+// H3C Comware: S5130S-HI/S5110V2/S3100V3-EI command reference, VLAN commands.
+function vrpComwareSwitch(id: "huawei" | "h3c", name: string, slot: string) {
+  return switchAdapter(
+    id,
+    name,
+    Array.from({ length: 8 }, (_, i) => `GigabitEthernet${slot}/${i + 1}`),
+    (device, ids) => {
+      const lines = ["system-view", `sysname ${device.hostname}`];
+      for (const vlan of device.vlans)
+        lines.push(`vlan ${vlan.id}`, ` name ${vlan.name}`, " quit");
+      for (const port of device.ports) {
+        if (port.address)
+          throw new Error(`${port.name} : adresse IP non prise en charge sur ce port L2.`);
+        lines.push(`interface ${port.name}`, ` port link-type ${port.mode}`);
+        if (port.mode === "access") {
+          if (id === "h3c")
+            lines.push(port.vlan === 1 ? " undo port access vlan" : ` port access vlan ${port.vlan}`);
+          else lines.push(` port default vlan ${port.vlan}`);
+        } else {
+          const members = trunkVlans(port, ids);
+          const command = id === "h3c" ? "port trunk permit vlan" : "port trunk allow-pass vlan";
+          for (const vlan of members.filter((vlan) => vlan !== 1))
+            lines.push(` ${command} ${vlan}`);
+          if (!members.includes(1)) lines.push(` undo ${command} 1`);
+        }
+        lines.push(port.enabled ? " undo shutdown" : " shutdown", " quit");
+      }
+      return [...lines, "return"];
+    },
+  );
+}
+
+export const huaweiAdapter = vrpComwareSwitch("huawei", "Huawei VRP", "0/0");
+export const h3cAdapter = vrpComwareSwitch("h3c", "H3C Comware", "1/0");
+
 export const arubaAdapter = switchAdapter(
   "aruba",
   "Aruba AOS-CX",
@@ -443,6 +482,8 @@ export const fortinetAdapter: VendorAdapter = {
 };
 
 export const otherVendors = [
+  huaweiAdapter,
+  h3cAdapter,
   arubaAdapter,
   juniperAdapter,
   alcatelAdapter,

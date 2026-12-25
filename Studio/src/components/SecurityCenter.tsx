@@ -1,3 +1,4 @@
+import { FortiGateReview } from "./FortiGateReview";
 import { useState, useRef, useEffect } from "react";
 import { ShieldCheck, Search, FileText, AlertTriangle } from "lucide-react";
 import {
@@ -697,6 +698,7 @@ export function SecurityCenter({
               </button>
             )}
           </div>
+          {node?.data.vendor === "fortinet" && node.data.kind === "firewall" && <FortiGateReview key={node.id} device={node.data}/>}
           {imported && <FindingList findings={imported} />}
           {review && (
             <section>

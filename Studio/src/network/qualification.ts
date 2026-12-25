@@ -4,6 +4,7 @@ import type { Device } from "./model.ts";
 import type { Topology } from "./projects.ts";
 import { summarizePhysical } from "./physical.ts";
 import { buildDeploymentDependencies } from "./deploymentDependencies.ts";
+import { parseIpv6Cidr } from "./ipv6.ts";
 
 export const capabilityLabels: Record<Capability, string> = {
   ipv4: "Adressage IPv4", vlan: "VLAN", trunk: "Trunk", interVlan: "Routage inter-VLAN",
@@ -61,7 +62,7 @@ function requestedCapabilities(device: Device): Capability[] {
 export function qualificationForDevice(id: string, data: Device) {
   const compatibility = assessDeviceCompatibility(data, vendors);
   const features = requestedCapabilities(data).map((capability) => {
-    const mode: CapabilityMode | "undocumented" = data.kind === "pc" && capability === "ipv4"
+    const mode: CapabilityMode | "undocumented" = data.kind === "pc" && (capability === "ipv4" || capability === "ipv6")
       ? "guided"
       : compatibility.profile?.features[capability] ?? "undocumented";
     return { capability, label: capabilityLabels[capability], mode };
@@ -146,7 +147,14 @@ export function interventionDesignBlockers(topology: Topology, graph = buildDepl
       ...(data.firewall?.vpn ?? []).map((tunnel) => tunnel.remoteGateway),
       ...(data.firewall?.vips ?? []).map((vip) => vip.externalIp),
     ];
-    if (addresses.some(isDocumentaryAddress))
+    const documentationIpv6 = data.ports.some((port) => {
+      if (!port.enabled || !port.ipv6) return false;
+      try {
+        const { address } = parseIpv6Cidr(port.ipv6);
+        return (address >> 96n) === 0x20010db8n || (address >> 108n) === 0x3fff0n;
+      } catch { return false; }
+    });
+    if (addresses.some(isDocumentaryAddress) || documentationIpv6)
       messages.push(`${data.hostname} — remplacez les adresses réservées à la documentation par les paramètres réels.`);
   }
   return messages;

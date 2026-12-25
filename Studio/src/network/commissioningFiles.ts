@@ -27,7 +27,7 @@ function acceptanceRows(devices: PreparedDevice[]): AcceptanceRow[] {
       const addressing = port.address ? ` · ${port.address}/${port.prefix}` : port.dhcp ? " · DHCP" : "";
       const vlan = port.mode === "trunk" ? ` · VLAN autorisés ${port.allowedVlans}` :
         port.mode === "access" && d.kind === "switch" ? ` · VLAN ${port.vlan}` : "";
-      add(`Contrôler l’interface ${port.name}`, `${port.enabled ? "Activée" : "Désactivée"} · ${port.mode}${addressing}${vlan}`);
+      add(`Contrôler l’interface ${port.name}`, `${port.enabled ? "Activée" : "Désactivée"} · ${port.mode}${addressing}${vlan}${port.ipv6 ? " · IPv6 " + port.ipv6 : ""}`);
       for (const sub of port.subinterfaces ?? [])
         add(`Sous-interface ${port.name} VLAN ${sub.vlan}`, `${sub.address}/${sub.prefix} · ${sub.enabled ? "Activée" : "Désactivée"}`);
     }
