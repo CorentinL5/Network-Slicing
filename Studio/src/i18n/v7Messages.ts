@@ -1,4 +1,7 @@
 export const v7Messages: Record<string, readonly [string]> = {
+  "équipements": ["devices"],
+  "site(s)": ["site(s)"],
+  "sous-réseaux": ["subnets"],
   "Échange avec NetBox": ["Exchange with NetBox"],
   "Les fichiers sont traités dans ce navigateur. Aucune connexion à NetBox et aucun jeton ne sont nécessaires.": ["Files are processed in this browser. No NetBox connection or token is required."],
   "Importer une nouvelle topologie": ["Import a new topology"],

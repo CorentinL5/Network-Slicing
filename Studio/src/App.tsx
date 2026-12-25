@@ -1046,9 +1046,9 @@ function Workspace({
                 }
               />
               <p>
-                {nodes.length} équipements · {edges.length} liaisons ·{" "}
-                {topology.plan?.length ?? 0} sous-réseaux · {sites.length}{" "}
-                site(s)
+                {nodes.length} {t("équipements")} · {edges.length} {t("liaisons")} ·{" "}
+                {topology.plan?.length ?? 0} {t("sous-réseaux")} · {sites.length}{" "}
+                {t("site(s)")}
               </p>
             </div>
             <span className="saved">

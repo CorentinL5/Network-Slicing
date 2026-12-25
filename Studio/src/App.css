@@ -1504,7 +1504,8 @@ th {
 .qualification-confirm { display: flex; align-items: flex-start; gap: 8px; grid-column: 1 / -1; }
 
 .design-tools-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(230px,1fr)); gap: 12px; }
-.design-tools-grid .scenario-option { align-items: flex-start; text-align: left; }
+.design-tools-grid .scenario-option { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; text-align: left; min-width: 0; }
+.design-tools-grid .scenario-option strong, .design-tools-grid .scenario-option small { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .diagram-preview { max-height: 62vh; overflow: auto; background: #e8eef5; border: 1px solid #d5e0ec; border-radius: 10px; }
 .diagram-preview img { width: 100%; height: auto; display: block; }
 .flow-table { overflow-x: auto; }
