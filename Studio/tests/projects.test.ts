@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { buildTemplate, defaultsFor } from "../src/network/templates.ts";
 import {
   addProject,
   createHistory,
@@ -181,4 +182,21 @@ test("project import rejects oversized, deeply nested and prototype-bearing JSON
   const original = topology();
   Object.assign(original.nodes[0].data, { hostname: "x".repeat(4097) });
   assert.throws(() => readTopology(original));
+});
+
+test("sector layouts separate equipment in both landscape and portrait orientations", () => {
+  const hotel = buildTemplate(defaultsFor("hotel"));
+  for (const direction of ["horizontal", "vertical"] as const) {
+    const organized = layoutTopology(hotel, direction);
+    assert.deepEqual(organized.edges, hotel.edges);
+    const gateway = organized.nodes.find(node => node.data.kind === "firewall")!;
+    assert.equal(direction === "horizontal" ? gateway.position.x : gateway.position.y, 0);
+    for (const [index, node] of organized.nodes.entries()) {
+      for (const other of organized.nodes.slice(index + 1)) {
+        const dx = Math.abs(node.position.x - other.position.x);
+        const dy = Math.abs(node.position.y - other.position.y);
+        assert.ok(dx >= 270 || dy >= 210, node.data.hostname + " overlaps " + other.data.hostname);
+      }
+    }
+  }
 });

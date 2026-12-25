@@ -1,3 +1,4 @@
+import { readDossierDetails } from "./dossierDetails.ts";
 import {
   PDFDocument,
   StandardFonts,
@@ -137,6 +138,18 @@ export async function generateProjectReport(
     { color: muted, spacing: 10 },
   );
   text(`Révision SHA-256 du projet : ${await projectRevision(project)}`, { color: muted });
+  const dossier = readDossierDetails(project.dossier);
+  if (dossier) {
+    section("Informations du client");
+    if (dossier.client) text(`Client : ${dossier.client}`);
+    if (dossier.reference) text(`Référence : ${dossier.reference}`);
+    if (dossier.technician) text(`Technicien : ${dossier.technician}`);
+    if (dossier.scope) {
+      text("Périmètre et notes", { font: bold });
+      for (const line of dossier.scope.split(/\r?\n/)) text(line);
+    }
+    text("Informations déclarées dans le projet par son auteur.", { color: muted });
+  }
   if (qualification)
     text(qualification.mode === "intervention" ? "Dossier d’intervention — essais déclarés par le technicien." : "Dossier de laboratoire — essais à consigner.", { font: bold });
   if (modifiedFiles.length)

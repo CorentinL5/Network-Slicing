@@ -8,11 +8,18 @@ import {
   School,
   Network,
   WandSparkles,
+  Store,
+  Hotel,
+  FlaskConical,
+  BriefcaseBusiness,
+  GraduationCap,
 } from "lucide-react";
 import {
   defaultsFor,
   buildTemplate,
   validateWizardOptions,
+  isMultiSite,
+  sectorScenarios,
   type Scenario,
 } from "../network/templates";
 import type { Project } from "../network/projects";
@@ -35,6 +42,36 @@ const options = [
     name: "École",
     description: "Segmentation élèves et administration, Wi-Fi avec RADIUS.",
     icon: School,
+  },
+  {
+    id: "soho" as const,
+    name: "Petite entreprise",
+    description: "Bureaux, stockage NAS séparé et Wi-Fi invités.",
+    icon: BriefcaseBusiness,
+  },
+  {
+    id: "hotel" as const,
+    name: "Hôtel",
+    description: "Wi-Fi clients et réseau d’exploitation séparé.",
+    icon: Hotel,
+  },
+  {
+    id: "retail" as const,
+    name: "Commerce",
+    description: "Terminaux de vente isolés et accès Web limité.",
+    icon: Store,
+  },
+  {
+    id: "campus" as const,
+    name: "Campus",
+    description: "Sites reliés par VPN et réseau de recherche séparé.",
+    icon: GraduationCap,
+  },
+  {
+    id: "lab" as const,
+    name: "Laboratoire",
+    description: "Réseau d’essai isolé sans accès Internet par défaut.",
+    icon: FlaskConical,
   },
   {
     id: "multisite" as const,
@@ -117,7 +154,7 @@ export function ProjectWizard({
               onChange={(e) => setChoice({ ...choice, name: e.target.value })}
             />
           </label>
-          {choice.scenario === "multisite" && (
+          {isMultiSite(choice.scenario) && (
             <label>
               {t("Nombre de sites (siège compris)")}
               <input
@@ -146,7 +183,7 @@ export function ProjectWizard({
                 onChange={(e) => setChoice({ ...choice, addressBase: e.target.value })} />
               <small>{t("Chaque site reçoit un bloc /16 distinct. Exemple 10.1.0.0 puis 10.2.0.0.")}</small>
             </label>
-            {choice.scenario === "multisite" && Array.from({ length: choice.siteCount }, (_, index) => (
+            {isMultiSite(choice.scenario) && Array.from({ length: choice.siteCount }, (_, index) => (
               <label key={index}>
                 {t("Nom du site")} {index + 1}
                 <input value={choice.siteNames?.[index] ?? (index === 0 ? "Site principal" : `Agence ${index + 1}`)}
@@ -192,7 +229,7 @@ export function ProjectWizard({
                 checked={
                   !!choice[item.key as "guest" | "dmz" | "windows" | "radius"]
                 }
-                disabled={item.key === "radius" && !choice.windows}
+                disabled={(item.key === "radius" && !choice.windows) || (item.key === "dmz" && sectorScenarios.includes(choice.scenario))}
                 onChange={(e) =>
                   setChoice({
                     ...choice,
@@ -209,6 +246,9 @@ export function ProjectWizard({
               </span>
             </label>
           ))}
+          {sectorScenarios.includes(choice.scenario) && (
+            <p className="guide-note">{t("Le quatrième port du pare-feu est réservé au réseau spécialisé. Une DMZ distincte peut être ajoutée avec un équipement adapté.")}</p>
+          )}
           <div className="modal-actions">
             <button className="secondary" onClick={() => setStep(0)}>
               <ArrowLeft size={16} />
@@ -224,7 +264,7 @@ export function ProjectWizard({
         <>
           <h3>{t("Votre infrastructure est prête à être créée")}</h3>
           <p>
-            {t("Sites prévus")} : {choice.scenario === "multisite" ? choice.siteCount : 1}.{" "}
+            {t("Sites prévus")} : {isMultiSite(choice.scenario) ? choice.siteCount : 1}.{" "}
             {t("FortiGate, commutateurs, postes clients et bornes Wi-Fi")}
             {choice.windows ? t(" et un serveur Windows") : ""}.{" "}
             {choice.guest ? t("Les invités seront isolés.") : ""}{" "}

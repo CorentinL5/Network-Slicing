@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.1)
+# Network Studio v7 (0.7.2)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -17,9 +17,9 @@ Node.js 24 est recommandé.
 
 ## Guide pour débutants
 
-Sur téléphone, ouvrez le menu du projet en haut à droite pour créer, importer ou exporter un réseau. La barre inférieure donne accès à Ajouter, Relier (sélection des deux équipements et des ports libres), Outils et Préparer. Le schéma reste visible pendant la conception.
+Sur ordinateur et téléphone, ouvrez le menu Projet en haut à droite pour créer, sélectionner, importer ou exporter un réseau. La barre d’actions donne accès à Ajouter, Relier (sélection des deux équipements et des ports libres), Outils et Préparer. Sur ordinateur, le catalogue peut rester ouvert et permet le glisser-déposer. Les outils sont regroupés par usage, et les paramètres des équipements restent dans des fenêtres contextuelles. Le schéma reste visible pendant la conception.
 
-1. Cliquez sur **Assistant** pour créer une maison, une entreprise, une école ou une infrastructure multisite. Choisissez les services, le nombre d’utilisateurs, le bloc IPv4 privé de départ et les noms de sites. Examinez l’aperçu des sous-réseaux et des équipements. L’assistant construit un exemple complet avec des adresses WAN réservées à la documentation. Remplacez les valeurs WAN par celles de votre opérateur.
+1. Cliquez sur **Assistant** pour créer une maison, une entreprise, une école, une petite entreprise, un hôtel, un commerce, un campus, un laboratoire ou une infrastructure multisite. Choisissez les services, le nombre d’utilisateurs, le bloc IPv4 privé de départ et les noms de sites. Examinez l’aperçu des sous-réseaux et des équipements. L’assistant construit un exemple complet avec des adresses WAN réservées à la documentation. Remplacez les valeurs WAN par celles de votre opérateur.
 2. Ajoutez ou glissez des équipements depuis le catalogue. Reliez deux ports physiques libres sur les représentations de façade. Les couleurs indiquent les VLAN, les liaisons intersites logiques utilisent des traits pointillés.
 3. Cliquez sur un équipement. La configuration s’ouvre dans une fenêtre contextuelle avec un mode guidé, un mode avancé, un onglet Comprendre et un onglet Vérifier.
 4. Cliquez sur **Sites** pour nommer vos sites, définir leurs réseaux et leurs liaisons WAN, Internet ou VPN. Sélectionnez un site pour filtrer la topologie. Les réseaux ne doivent pas se chevaucher.
@@ -60,6 +60,14 @@ Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directemen
 Aucune connexion directe aux appareils n’est effectuée. Les configurations peuvent être exportées pour le laboratoire ou pour une intervention préparée avec des essais déclarés. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
 
 ## Architecture
+
+### V7.2 — Espace de travail, formation et dossiers clients
+
+- Interface ordinateur et mobile centrée sur la topologie, catalogue repliable sur PC, menus projet et outils classés par usage, sélecteur de câblage et cadrage par site.
+- Neuf modèles guidés, dont cinq nouveaux modèles avec réseau spécialisé et segmentation propre : petite entreprise (NAS), hôtel (exploitation), commerce (vente), campus (recherche et VPN multisite) et laboratoire (zone d’essai). Le quatrième port FortiGate est réservé à la zone sectorielle sur ces profils. Une DMZ distincte impose un équipement adapté.
+- Exercices VLAN/connectivité, DHCP et filtrage DMZ avec projets distincts, objectifs, contrôles logiques automatiques et corrections.
+- Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
+- Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
 
 ### V7 — Conception internationale et interopérabilité
 

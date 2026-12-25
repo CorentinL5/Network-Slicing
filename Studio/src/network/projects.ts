@@ -1,3 +1,4 @@
+import { readDossierDetails, type DossierDetails } from "./dossierDetails.ts";
 import type { Edge, Node } from "@xyflow/react";
 import type { Device, DeviceKind } from "./model.ts";
 import { ipv4ToNumber } from "./model.ts";
@@ -33,7 +34,7 @@ export type Topology = {
   siteLinks?: SiteLink[];
   physical?: PhysicalPlan;
 };
-export type Project = { id: string; name: string; topology: Topology };
+export type Project = { id: string; name: string; topology: Topology; dossier?: DossierDetails };
 export type ProjectStore = {
   version: 3;
   activeProjectId: string;
@@ -858,6 +859,11 @@ export function snapshotTopology(topology: Topology): Topology {
   };
 }
 
+function dossierProperty(value: unknown): { dossier?: DossierDetails } {
+  const dossier = readDossierDetails(value);
+  return dossier ? { dossier } : {};
+}
+
 export function createProjectStore(
   topology: Topology,
   name = "Projet 1",
@@ -899,6 +905,7 @@ export function loadProjectStore(
           id: project.id,
           name: project.name,
           topology: readTopology(project.topology),
+          ...dossierProperty(project.dossier),
         };
       });
       if (
@@ -930,6 +937,7 @@ export function serializeProjectStore(store: ProjectStore): string {
       id: project.id,
       name: project.name,
       topology: snapshotTopology(project.topology),
+      ...dossierProperty(project.dossier),
     })),
   });
 }
@@ -942,6 +950,7 @@ export function exportProject(project: Project): string {
         id: project.id,
         name: project.name,
         topology: snapshotTopology(project.topology),
+        ...dossierProperty(project.dossier),
       },
     },
     null,
@@ -985,6 +994,7 @@ export function importProject(source: string): Project {
     id: project.id,
     name: project.name.trim(),
     topology: readTopology(project.topology),
+    ...dossierProperty(project.dossier),
   };
 }
 
@@ -1005,7 +1015,7 @@ export function addProject(
 }
 
 /** Place each connected component in left-to-right breadth-first columns. */
-export function layoutTopology(topology: Topology): Topology {
+export function layoutTopology(topology: Topology, direction: "horizontal" | "vertical" = "horizontal"): Topology {
   const adjacency = new Map(
     topology.nodes.map((node) => [node.id, [] as string[]]),
   );
@@ -1021,27 +1031,36 @@ export function layoutTopology(topology: Topology): Topology {
   let rowOffset = 0;
   const roots = [...topology.nodes].sort((a, b) => {
     const rank = (node: NetworkNode) =>
-      node.data.kind === "router" ? 0 : node.data.kind === "switch" ? 1 : 2;
+      (node.data.kind === "router" || node.data.kind === "firewall") ? 0 : node.data.kind === "switch" ? 1 : 2;
     return rank(a) - rank(b);
   });
   for (const root of roots) {
     if (positions.has(root.id)) continue;
-    const queue = [{ id: root.id, depth: 0 }];
-    const visited = new Set([root.id]);
-    const rows = new Map<number, number>();
+    const queue = [root.id];
+    const visited = new Set(queue);
+    const children = new Map<string, string[]>();
     for (let index = 0; index < queue.length; index++) {
-      const { id, depth } = queue[index];
-      const row = rows.get(depth) ?? 0;
-      positions.set(id, { x: depth * columnWidth, y: (rowOffset + row) * 170 });
-      rows.set(depth, row + 1);
-      for (const neighbor of adjacency.get(id) ?? []) {
-        if (!visited.has(neighbor)) {
-          visited.add(neighbor);
-          queue.push({ id: neighbor, depth: depth + 1 });
-        }
+      const id = queue[index];
+      const descendants = [...new Set(adjacency.get(id) ?? [])].filter(neighbor => !visited.has(neighbor));
+      children.set(id, descendants);
+      for (const neighbor of descendants) {
+        visited.add(neighbor);
+        queue.push(neighbor);
       }
     }
-    rowOffset += Math.max(...rows.values(), 1) + 1;
+    // Allocate each branch its own consecutive rows and center its parent over it.
+    let nextRow = rowOffset;
+    function placeBranch(id: string, depth: number): number {
+      const descendants = children.get(id) ?? [];
+      const rows = descendants.map(child => placeBranch(child, depth + 1));
+      const row = rows.length ? (rows[0] + rows[rows.length - 1]) / 2 : nextRow++;
+      positions.set(id, direction === "vertical"
+        ? { x: row * columnWidth, y: depth * 210 }
+        : { x: depth * columnWidth, y: row * 210 });
+      return row;
+    }
+    placeBranch(root.id, 0);
+    rowOffset = nextRow + 1;
   }
   return {
     ...topology,

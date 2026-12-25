@@ -1,3 +1,5 @@
+import { inventoryFiles } from "./inventoryExport.ts";
+import { readDossierDetails } from "./dossierDetails.ts";
 import { strToU8, zipSync } from "fflate";
 import type { Configuration } from "./model.ts";
 import { createConfigurationFiles } from "./configurations.ts";
@@ -51,6 +53,17 @@ export async function createDeploymentDossier(
   ];
   files["INVENTAIRE-IPV6.csv"] = strToU8(ipv6Rows.map((row) => row.map(escapeCsvCell).join(",")).join("\r\n") + "\r\n");
   files["DOSSIER.pdf"] = await generateProjectReport(snapshot, generatedAt, edited, qualification);
+  for (const [name, contents] of Object.entries(inventoryFiles(snapshot.topology)))
+    files["inventory/" + name] = strToU8(contents);
+  const dossier = readDossierDetails(snapshot.dossier);
+  if (dossier) {
+    files["INFORMATIONS-CLIENT.json"] = strToU8(JSON.stringify({
+      source: "user-declared-project-metadata",
+      projectRevision: revision,
+      generatedAt: generatedAt.toISOString(),
+      details: dossier,
+    }, null, 2));
+  }
   const entries = await Promise.all(Object.entries(files).map(async ([name, bytes]) => ({
     name, sha256: await sha256(bytes), modified: edited.includes(name),
   })));

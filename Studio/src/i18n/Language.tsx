@@ -1,3 +1,4 @@
+import { scenarioMessages } from "./scenarioMessages";
 /* The provider and its context hook are intentionally colocated. */
 /* eslint-disable react/only-export-components */
 import { settingsMessages } from "./settingsMessages";
@@ -16,6 +17,7 @@ const messages: Record<string, readonly [string]> = {
   ...settingsMessages,
   ...v7Messages,
   ...budgetMessages,
+  ...scenarioMessages,
   "Langue": ["Language"],
   "Maison": ["Home"],
   "Wi-Fi, accès Internet et réseau invités.": ["Wi-Fi, Internet access and guest network."],

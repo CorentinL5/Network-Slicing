@@ -1,17 +1,26 @@
 import { useEffect, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Save } from "lucide-react";
 import { Modal } from "./Modal";
+import { useLanguage } from "../i18n/Language";
+import { dossierFields, readDossierDetails, type DossierDetails } from "../network/dossierDetails";
 import type { Project } from "../network/projects";
 
 export function ReportDialog({
   project,
   close,
+  onSave,
 }: {
   project: Project;
   close: () => void;
+  onSave: (details: DossierDetails | undefined) => void;
 }) {
+  const { language } = useLanguage();
+  const t = (fr: string, en: string) => language === "en" ? en : fr;
+  const [details, setDetails] = useState<DossierDetails>(project.dossier ?? {});
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const dirty = JSON.stringify(readDossierDetails(details)) !== JSON.stringify(readDossierDetails(project.dossier));
   const filename = `${project.name.replace(/[^a-zA-Z0-9._-]/g, "-") || "network-project"}-dossier.pdf`;
   useEffect(() => {
     let active = true;
@@ -22,11 +31,10 @@ export function ReportDialog({
         const bytes = await generateProjectReport(project);
         if (!active) return;
         generatedUrl = URL.createObjectURL(
-          new Blob([Uint8Array.from(bytes).buffer], {
-            type: "application/pdf",
-          }),
+          new Blob([Uint8Array.from(bytes).buffer], { type: "application/pdf" }),
         );
         setUrl(generatedUrl);
+        setError("");
       } catch (e) {
         if (active) setError((e as Error).message);
       }
@@ -37,28 +45,51 @@ export function ReportDialog({
       if (generatedUrl) URL.revokeObjectURL(generatedUrl);
     };
   }, [project]);
+  const labels: Record<keyof DossierDetails, string> = {
+    client: t("Client ou société", "Client or company"),
+    reference: t("Référence du projet", "Project reference"),
+    technician: t("Technicien", "Technician"),
+    scope: t("Périmètre et notes", "Scope and notes"),
+  };
   return (
-    <Modal title="Dossier technique PDF" close={close}>
-      <p>
-        {project.name} · {project.topology.nodes.length} équipements.
-      </p>
-      <p className="muted">
-        Le dossier décrit la topologie souhaitée, les liaisons, l’inventaire
-        IPv4, les anomalies et les contrôles de mise en service.
-      </p>
-      {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      ) : url ? (
+    <Modal title={t("Dossier technique PDF", "Technical PDF dossier")} close={close}>
+      <p>{project.name} · {project.topology.nodes.length} {t("équipements", "devices")}.</p>
+      <p className="muted">{t(
+        "Personnalisez le dossier client. Ces informations sont enregistrées dans le projet et incluses dans le PDF et le ZIP. N’ajoutez aucun secret.",
+        "Customize the client dossier. These details are saved in the project and included in the PDF and ZIP. Do not add secrets.",
+      )}</p>
+      <form className="settings-card" onSubmit={(event) => {
+        event.preventDefault();
+        setUrl("");
+        onSave(readDossierDetails(details));
+        setSaved(true);
+      }}>
+        <div className="settings-grid">
+          {(["client", "reference", "technician"] as const).map(field => (
+            <label key={field}>{labels[field]}
+              <input maxLength={dossierFields[field]} value={details[field] ?? ""} onChange={(event) => {
+                setDetails(current => ({ ...current, [field]: event.target.value }));
+                setSaved(false);
+              }} />
+            </label>
+          ))}
+        </div>
+        <label>{labels.scope}
+          <textarea maxLength={dossierFields.scope} rows={4} value={details.scope ?? ""} onChange={(event) => {
+            setDetails(current => ({ ...current, scope: event.target.value }));
+            setSaved(false);
+          }} />
+        </label>
+        <button className="secondary" type="submit"><Save size={16}/> {t("Enregistrer les informations", "Save dossier details")}</button>
+        {saved && <p role="status">{t("Informations enregistrées dans le projet.", "Details saved to the project.")}</p>}
+      </form>
+      {dirty ? <p className="guide-note">{t("Enregistrez vos modifications pour générer le PDF à jour.", "Save your changes to generate the updated PDF.")}</p> : error ? <p className="error" role="alert">{error}</p> : url ? (
         <div className="modal-actions">
           <a className="primary report-download" href={url} download={filename}>
-            <Download size={17} /> Télécharger le PDF
+            <Download size={17}/> {t("Télécharger le PDF", "Download PDF")}
           </a>
         </div>
-      ) : (
-        <p role="status">Génération du dossier…</p>
-      )}
+      ) : <p role="status">{t("Génération du dossier…", "Generating dossier…")}</p>}
     </Modal>
   );
 }

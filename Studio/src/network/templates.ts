@@ -1,7 +1,13 @@
 import { vendors } from "../vendors/index.ts";
 import type { DeviceKind, FirewallSettings, DhcpPool } from "./model.ts";
 import type { Topology, NetworkNode, Site } from "./projects.ts";
-export type Scenario = "home" | "office" | "school" | "multisite";
+export type Scenario = "home" | "office" | "school" | "multisite" | "soho" | "hotel" | "retail" | "campus" | "lab";
+
+export const sectorScenarios: readonly Scenario[] = ["soho", "hotel", "retail", "campus", "lab"];
+
+export function isMultiSite(scenario: Scenario) {
+  return scenario === "multisite" || scenario === "campus";
+}
 export interface WizardOptions {
   name: string;
   scenario: Scenario;
@@ -21,18 +27,25 @@ export function defaultsFor(scenario: Scenario): WizardOptions {
       office: "Entreprise",
       school: "École",
       multisite: "Infrastructure multisite",
+      soho: "Petite entreprise",
+      hotel: "Hôtel",
+      retail: "Commerce",
+      campus: "Campus",
+      lab: "Laboratoire",
     }[scenario],
     scenario,
-    siteCount: scenario === "multisite" ? 2 : 1,
+    siteCount: isMultiSite(scenario) ? 2 : 1,
     guest: true,
     dmz: scenario === "office" || scenario === "multisite",
-    windows: scenario !== "home",
+    windows: !["home", "soho", "hotel", "retail", "lab"].includes(scenario),
     radius: scenario === "school",
   };
 }
 /** Validate the addressing plan used by the guided templates. */
 export function validateWizardOptions(options: WizardOptions) {
-  const count = options.scenario === "multisite" ? options.siteCount : 1;
+  const count = isMultiSite(options.scenario) ? options.siteCount : 1;
+  if (sectorScenarios.includes(options.scenario) && options.dmz)
+    throw new Error("Le modèle réserve le quatrième port au réseau spécialisé. Désactivez la DMZ dédiée.");
   if (!Number.isInteger(count) || count < 1 || count > 5)
     throw new Error("Choisissez entre 1 et 5 sites.");
   const base = options.addressBase ?? "10.1.0.0";
@@ -287,6 +300,39 @@ export function buildTemplate(options: WizardOptions): Topology {
       link(fw, 2, guestSw, 0);
       link(guestSw, 1, guestAp, 0);
       allocation(20, "Invités", 100);
+    }
+    if (sectorScenarios.includes(options.scenario)) {
+      // The fourth firewall interface is reserved for a separate, default-deny network.
+      const sectors = {
+        soho: { name: "Stockage", object: "STORAGE", kind: "nas" as const, prefix: "NAS", internet: false },
+        hotel: { name: "Exploitation", object: "OPERATIONS", kind: "pc" as const, prefix: "OPS", internet: true },
+        retail: { name: "Terminaux de vente", object: "PAYMENT", kind: "pc" as const, prefix: "POS", internet: true },
+        campus: { name: "Recherche", object: "RESEARCH", kind: "server" as const, prefix: "RES", internet: false },
+        lab: { name: "Essais isolés", object: "LAB", kind: "server" as const, prefix: "TEST", internet: false },
+      };
+      const sector = sectors[options.scenario as keyof typeof sectors];
+      const sectorSwitch = add("switch", "cisco", "SSW", 300, 540);
+      const endpoint = add(sector.kind, sector.kind === "pc" ? "cisco" : "servers",
+        sector.prefix, 600, 540, sector.kind === "nas" ? "nas-linux" : sector.kind === "server" ? "linux" : undefined);
+      Object.assign(fw.data.ports[3], {
+        address: net(40, 1), prefix: 24, zone: "lan", enabled: true,
+      });
+      sectorSwitch.data.vlans = [{ id: 40, name: sector.object }];
+      for (const port of sectorSwitch.data.ports.slice(0, 3)) port.vlan = 40;
+      if (sector.kind === "pc") endpoint.data.ports[0].dhcp = true;
+      else Object.assign(endpoint.data.ports[0], {
+        address: net(40, 10), prefix: 24, gateway: net(40, 1), enabled: true,
+      });
+      link(fw, 3, sectorSwitch, 0);
+      link(sectorSwitch, 1, endpoint, 0);
+      firewall.objects.push({ name: sector.object, address: net(40), prefix: 24 });
+      allocation(40, sector.name, 50);
+      if (sector.kind === "pc")
+        fw.data.dhcpPools = [...(fw.data.dhcpPools ?? []), pool(40, sector.object)];
+      if (sector.internet) firewall.policies.push({
+        name: "Sector-Web", from: "port4", to: "port1", source: sector.object, destination: "all",
+        services: ["HTTPS", "DNS", "NTP"], action: "accept", nat: true,
+      });
     }
     if (options.dmz) {
       const web = add("server", "servers", "WEB", 300, 520, "linux");
