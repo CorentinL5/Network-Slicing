@@ -13,6 +13,7 @@ import { assessDeviceCompatibility } from "../vendors/capabilities.ts";
 import { vendors } from "../vendors/index.ts";
 import type { Project } from "./projects.ts";
 import { projectRevision } from "./revision.ts";
+import { coverageLabels, versionLabels, type DossierQualification } from "./qualification.ts";
 
 const PAGE_WIDTH = 595.28;
 const PAGE_HEIGHT = 841.89;
@@ -62,6 +63,7 @@ export async function generateProjectReport(
   project: Project,
   generatedAt = new Date(),
   modifiedFiles: string[] = [],
+  qualification?: DossierQualification,
 ): Promise<Uint8Array> {
   const document = await PDFDocument.create();
   const regular = await document.embedFont(StandardFonts.Helvetica);
@@ -135,6 +137,8 @@ export async function generateProjectReport(
     { color: muted, spacing: 10 },
   );
   text(`Révision SHA-256 du projet : ${await projectRevision(project)}`, { color: muted });
+  if (qualification)
+    text(qualification.mode === "intervention" ? "Dossier d’intervention — essais déclarés par le technicien." : "Dossier de laboratoire — essais à consigner.", { font: bold });
   if (modifiedFiles.length)
     text(`Fichiers modifiés manuellement, à revalider en laboratoire : ${modifiedFiles.join(", ")}`, { font: bold });
   const { topology } = project;
@@ -145,7 +149,7 @@ export async function generateProjectReport(
     { size: 12, font: bold },
   );
   text(
-    "Ce document décrit les données du projet. Les configurations et les risques doivent être vérifiés sur les appareils réels. Aucun résultat de supervision ou de qualification matérielle ne figure dans ce rapport.",
+    "Ce document décrit les données du projet. Les configurations et les risques doivent être vérifiés sur les appareils réels. Les éventuels essais matériels sont des déclarations du technicien et doivent être confirmés lors de la recette.",
     { color: muted },
   );
   section("1. Sites et équipements");
@@ -212,7 +216,10 @@ export async function generateProjectReport(
   text(blockers.length ? `Génération bloquée : ${blockers.length} erreurs à corriger.` : "Configurations générables, à qualifier sur le matériel réel.", { font: bold });
   limited(blockers, 250, (issue) => text(issue.message));
   limited(preparation.devices, 100, (entry) => {
-    text(`${entry.device.hostname} — ${entry.site} · ${entry.configuration?.filename ?? "Génération impossible"}`, { font: bold });
+    text(`Phase ${entry.stage ?? "à arbitrer"} · ${entry.device.hostname} — ${entry.site} · ${entry.configuration?.filename ?? "Génération impossible"}`, { font: bold });
+    entry.dependencies.forEach((dependency) =>
+      text(`${dependency.phase === "configuration" ? "Avant configuration" : "Avant validation"} : ${dependency.reason} — ${dependency.target}${dependency.provider ? "" : " (externe ou à identifier)"}`),
+    );
     entry.prerequisites.forEach((step) => text(step));
     text(entry.configuration?.instructions ?? "Corriger les anomalies avant la génération.");
     entry.checks.forEach((check) => text(check));
@@ -222,8 +229,16 @@ export async function generateProjectReport(
     "Avant application : sauvegarder la configuration existante, tester sur un laboratoire et prévoir un accès console. Contrôler la connectivité et les droits d'accès après chaque modification.",
     { font: bold },
   );
+  section("6. Qualification par modèle et version");
+  limited(preparation.matrix, 500, (entry) => {
+    text(`${entry.hostname} · ${entry.model} · ${entry.version || "Version à renseigner"} · ${versionLabels[entry.versionStatus]}`, { font: bold });
+    entry.features.forEach((feature) => text(`${feature.label} — ${coverageLabels[feature.mode]}`));
+    const proof = qualification?.mode === "intervention" && qualification.evidence &&
+      Object.hasOwn(qualification.evidence, entry.id) ? qualification.evidence[entry.id] : undefined;
+    text(proof ? `Essai déclaré réussi : ${proof.model} · ${proof.version} · ${proof.reference}` : "Essai matériel à réaliser.");
+  });
   if (topology.physical) {
-    section("6. Infrastructure physique et PoE");
+    section("7. Infrastructure physique et PoE");
     const physical = summarizePhysical(topology);
     limited(physical.racks, 100, (rack) =>
       text(`${rack.name} · ${rack.usedU}/${rack.sizeU} U occupées`, {

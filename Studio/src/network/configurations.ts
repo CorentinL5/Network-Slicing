@@ -2,6 +2,9 @@ import { zipSync, strToU8 } from "fflate";
 import type { Configuration, Device } from "./model.ts";
 import { subnetMask } from "./model.ts";
 import { buildIpamInventory } from "./ipam.ts";
+import { buildDeploymentDependencies, type DeploymentDependency } from "./deploymentDependencies.ts";
+import { summarizePhysical } from "./physical.ts";
+import { qualificationMatrix } from "./qualification.ts";
 import { assessDeviceCompatibility } from "../vendors/capabilities.ts";
 import { ensureAdvancedSupport } from "./validation.ts";
 import { exportProject, type Project, type Topology } from "./projects.ts";
@@ -51,11 +54,9 @@ export interface PreparedDevice {
   configuration?: Configuration;
   prerequisites: string[];
   checks: string[];
+  dependencies: DeploymentDependency[];
+  stage?: number;
 }
-
-const deploymentOrder: Record<Device["kind"], number> = {
-  switch: 0, router: 1, firewall: 1, server: 2, nas: 2, ap: 3, pc: 4,
-};
 
 export function prepareDeployment(topology: Topology) {
   const findings: PreparationFinding[] = auditTopology(topology)
@@ -68,6 +69,17 @@ export function prepareDeployment(topology: Topology) {
     findings.push({ severity: issue.severity, message: `${issue.site} — ${issue.message}` });
   if (!topology.nodes.length)
     findings.push({ severity: "error", message: "Ajoutez un équipement réseau." });
+
+  const graph = buildDeploymentDependencies(topology);
+  const matrix = qualificationMatrix(topology);
+  if (graph.unresolved.length) {
+    const names = topology.nodes.filter((node) => graph.unresolved.includes(node.id)).map((node) => node.data.hostname);
+    findings.push({ severity: "warning", message: `Ordre de configuration à arbitrer : ${names.join(", ")}. Des dépendances restent circulaires ou non résolues.` });
+  }
+  if (topology.physical) {
+    for (const issue of summarizePhysical(topology).issues)
+      findings.push({ severity: "warning", message: `Infrastructure physique — ${issue.message}` });
+  }
 
   const devices: PreparedDevice[] = topology.nodes.map(({ id, data }) => {
     const compatibility = assessDeviceCompatibility(data, vendors);
@@ -101,9 +113,12 @@ export function prepareDeployment(topology: Topology) {
         message: `${data.hostname} — ${compatibility.messages.join(" ")}`,
       });
     return { id, device: data, site: siteFor(topology, data).name, compatibility,
-      configuration, prerequisites, checks: verificationCommands(data) };
+      configuration, prerequisites, checks: verificationCommands(data),
+      dependencies: graph.dependencies.filter((dependency) => dependency.consumer === id),
+      stage: graph.stages.get(id),
+    };
   });
-  const filenames = new Set(["deploiement.md", "verification.md", "inventaire.md", "topologie.json", "dossier.pdf", "manifeste.json"]);
+  const filenames = new Set(["deploiement.md", "verification.md", "inventaire.md", "topologie.json", "dossier.pdf", "manifeste.json", "recette.csv", "cablage.csv", "qualification.md", "intervention.md", "dependances.csv"]);
   for (const { configuration } of devices) {
     if (!configuration) continue;
     const filename = configuration.filename.toLowerCase();
@@ -111,8 +126,11 @@ export function prepareDeployment(topology: Topology) {
       findings.push({ severity: "error", message: `Nom de fichier invalide ou en double : ${configuration.filename}` });
     filenames.add(filename);
   }
+  const byId = new Map(devices.map((device) => [device.id, device]));
   return {
-    devices: [...devices].sort((a, b) => deploymentOrder[a.device.kind] - deploymentOrder[b.device.kind]),
+    devices: graph.ordered.map((id) => byId.get(id)!),
+    graph,
+    matrix,
     configurations: devices.flatMap((entry) => entry.configuration ? [entry.configuration] : []),
     findings,
   };
@@ -174,6 +192,10 @@ export function createConfigurationFiles(
         entry.compatibility.profile?.output === "guide" ? "Guide contrôleur" : "Configuration à qualifier";
       return [
         `### ${index + 1}. ${entry.device.hostname} — ${entry.site}`,
+        `- Phase : ${entry.stage ?? "à arbitrer"}`,
+        ...entry.dependencies.map((dependency) =>
+          `- [ ] ${dependency.phase === "configuration" ? "Avant configuration" : "Avant validation"} : ${dependency.reason} — ${dependency.target}${dependency.provider ? "" : " (externe ou à identifier)"}.`,
+        ),
         `- Modèle : ${entry.device.model ?? entry.device.vendor} · Version : ${entry.device.firmware ?? "à vérifier"}`,
         `- Livrable : ${config.filename} (${output}${edited.has(config.filename) ? ", modifié manuellement" : ""})`,
         ...project.topology.edges.filter((edge) => edge.source === entry.id || edge.target === entry.id).map((edge) => {
@@ -235,7 +257,7 @@ export function createConfigurationFiles(
         .join("\n"),
   );
   files["topologie.json"] = strToU8(exportProject(project));
-  return { files, edited: [...edited] };
+  return { files, edited: [...edited], preparation };
 }
 
 export function createConfigurationArchive(

@@ -22,6 +22,7 @@ import {
   MAX_CONFIGURATION_LENGTH,
   reviewCiscoConfiguration,
 } from "../network/ciscoReview";
+import { createCiscoChangePlan, formatCiscoChangePlan } from "../network/ciscoChangePlan";
 import { AgentReportPanel } from "./AgentReportPanel";
 import { BackupPanel } from "./BackupPanel";
 function FindingList({ findings }: { findings: AuditFinding[] }) {
@@ -61,15 +62,17 @@ export function SecurityCenter({
   onUpdate,
   change,
   download,
+  initialTab = "audit",
 }: {
   topology: Topology;
   onUpdate: (id: string, patch: Partial<Device>) => void;
   change: (topology: Topology) => void;
   download: (name: string, content: string) => void;
+  initialTab?: "audit" | "verify";
 }) {
   const [tab, setTab] = useState<
       "audit" | "cve" | "verify" | "agent" | "backup"
-    >("audit"),
+    >(initialTab),
     [site, setSite] = useState("all"),
     [deviceId, setDeviceId] = useState(topology.nodes[0]?.id ?? ""),
     [query, setQuery] = useState(
@@ -84,7 +87,8 @@ export function SecurityCenter({
     [imported, setImported] = useState<AuditFinding[] | null>(null),
     [review, setReview] = useState<ReturnType<
       typeof reviewCiscoConfiguration
-    > | null>(null);
+    > | null>(null),
+    [changePlan, setChangePlan] = useState<ReturnType<typeof createCiscoChangePlan> | null>(null);
   const controller = useRef<AbortController | null>(null);
   const importSequence = useRef(0);
   useEffect(
@@ -117,6 +121,7 @@ export function SecurityCenter({
     setPage(null);
     setError("");
     setReview(null);
+    setChangePlan(null);
     setRaw("");
     setImported(null);
   }
@@ -211,7 +216,7 @@ export function SecurityCenter({
           onClick={() => setTab("verify")}
         >
           <FileText size={17} />
-          Vérifications
+          Vérifier / modifier
         </button>
         <button
           className={tab === "agent" ? "active" : ""}
@@ -598,11 +603,13 @@ export function SecurityCenter({
                     "Configuration trop volumineuse (512 000 caractères maximum).",
                   );
                   setReview(null);
+                  setChangePlan(null);
                   setImported(null);
                   return;
                 }
                 setRaw(e.target.value);
                 setReview(null);
+                setChangePlan(null);
                 setImported(null);
                 setError("");
               }}
@@ -621,6 +628,7 @@ export function SecurityCenter({
                 const sequence = ++importSequence.current;
                 setRaw("");
                 setReview(null);
+                setChangePlan(null);
                 setImported(null);
                 try {
                   if (file.size > MAX_CONFIGURATION_LENGTH)
@@ -655,6 +663,7 @@ export function SecurityCenter({
                 setRaw("");
                 setImported(null);
                 setReview(null);
+                setChangePlan(null);
                 setError("");
               }}
             >
@@ -673,11 +682,14 @@ export function SecurityCenter({
                 disabled={!raw.trim()}
                 onClick={() => {
                   try {
-                    setReview(reviewCiscoConfiguration(node.data, raw));
+                    const plan = createCiscoChangePlan(node.data, raw);
+                    setReview(plan.review);
+                    setChangePlan(plan);
                     setError("");
                   } catch (e) {
                     setError((e as Error).message);
                     setReview(null);
+                    setChangePlan(null);
                   }
                 }}
               >
@@ -753,40 +765,39 @@ export function SecurityCenter({
               >
                 Exporter la comparaison JSON
               </button>
-              {node && (
-                <button
-                  className="secondary"
-                  onClick={() =>
-                    download(
+              {node && changePlan && (
+                <section>
+                  <h3>Plan de modification proposé</h3>
+                  <p className="muted">
+                    {changePlan.steps.length} changements avec retour proposé ·{" "}
+                    {changePlan.manual.length} écarts à examiner manuellement.
+                    Vérifiez les accès de gestion avant toute intervention.
+                  </p>
+                  {changePlan.steps.map((step, index) => (
+                    <details key={`${step.resource}:${step.setting}`}>
+                      <summary>{index + 1}. {step.resource} · {step.setting}</summary>
+                      <p>{step.caution}</p>
+                      <p>En mode de configuration, après validation en laboratoire</p>
+                      <pre>{step.apply.join("\n")}</pre>
+                      <p>Retour à la valeur observée, après vérification de l’état courant</p>
+                      <pre>{step.rollback.join("\n")}</pre>
+                    </details>
+                  ))}
+                  <p className="muted">
+                    Les paramètres inconnus ou hors périmètre restent à vérifier.
+                    Le plan couvre le nom de l’équipement, le nom des VLAN existants
+                    l’état administratif explicite des interfaces et les VLAN access/trunk dont l’état initial est connu.
+                  </p>
+                  <button
+                    className="secondary"
+                    onClick={() => download(
                       "plan-modification.md",
-                      [
-                        `# Plan de modification — ${node.data.hostname}`,
-                        "## Préparation",
-                        "- Confirmer le modèle et la version. Vérifier les accès de gestion et la console de récupération.",
-                        "- Collecter et vérifier une sauvegarde chiffrée avant toute modification.",
-                        "- Reproduire les écarts et la procédure de récupération en laboratoire.",
-                        "## Écarts observés",
-                        ...review.differences
-                          .filter((item) => item.status !== "match")
-                          .map(
-                            (item) =>
-                              `- ${item.resource} / ${item.setting} : ${item.observed ?? "indéterminé"} → ${item.desired} (${item.status === "unknown" ? "à vérifier" : "écart"})`,
-                          ),
-                        `- ${review.unsupportedLines} lignes hors périmètre. Revue manuelle nécessaire.`,
-                        "## Exécution contrôlée",
-                        "- Faire approuver les commandes exactes et le plan de récupération par l'opérateur. Appliquer par lots en laboratoire.",
-                        "## Contrôles après modification",
-                        ...verificationCommands(node.data).map(
-                          (command) => `- ${command}`,
-                        ),
-                        "- Comparer à nouveau l'état observé et vérifier les accès avant de sauvegarder.",
-                        "- En cas d'échec, arrêter les changements et suivre la procédure de récupération qualifiée du modèle.",
-                      ].join("\n"),
-                    )
-                  }
-                >
-                  Exporter le plan de modification
-                </button>
+                      formatCiscoChangePlan(node.data, changePlan),
+                    )}
+                  >
+                    Exporter le plan de modification
+                  </button>
+                </section>
               )}
             </section>
           )}

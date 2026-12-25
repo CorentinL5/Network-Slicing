@@ -4,6 +4,8 @@ export function verificationCommands(device: Device): string[] {
     "Vérifier le câblage, les adresses et la passerelle.",
     "Tester la connectivité vers les seules destinations autorisées.",
   ];
+  if (device.kind === "pc")
+    return [...common, "Windows : ipconfig /all ; Linux : ip address show et ip route.", "Comparer les paramètres IPv4 et tester l’accès aux services prévus."];
   if (device.vendor === "cisco")
     return [
       ...common,

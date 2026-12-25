@@ -68,6 +68,9 @@ import { MonitorPanel } from "./components/MonitorPanel";
 import { escapeCsvCell } from "./network/ipam";
 import { CloudProjects } from "./components/CloudProjects";
 import { ReportDialog } from "./components/ReportDialog";
+import { DeploymentPreparation } from "./components/DeploymentPreparation";
+import { interventionBlockers, type QualificationMode, type TestEvidence } from "./network/qualification";
+import { projectRevision } from "./network/revision";
 import { cloudConfigured, initializeCloud } from "./network/cloud";
 
 import {
@@ -491,15 +494,26 @@ function Workspace({
     ),
     [preparation, setPreparation] = useState<ReturnType<typeof prepareDeployment> | null>(null),
     [preparedRevision, setPreparedRevision] = useState(""),
+    [qualificationMode, setQualificationMode] = useState<QualificationMode>("lab"),
+    [qualificationEvidence, setQualificationEvidence] = useState<Record<string, TestEvidence>>({}),
     [exportingDossier, setExportingDossier] = useState(false),
+    [dossierDownload, setDossierDownload] = useState<{ url: string; filename: string } | null>(null),
     [configs, setConfigs] = useState<Configuration[]>([]),
     [configIndex, setConfigIndex] = useState(0),
     [error, setError] = useState(""),
     [copied, setCopied] = useState(false);
+  const dossierRequest = useRef(0);
+  useEffect(() => {
+    return () => {
+      if (dossierDownload) URL.revokeObjectURL(dossierDownload.url);
+    };
+  }, [dossierDownload]);
+  useEffect(() => () => { dossierRequest.current++; }, []);
   const [panel, setPanel] = useState<
     | "device"
     | "sites"
     | "security"
+    | "change"
     | "guide"
     | "ipam"
     | "physical"
@@ -718,6 +732,9 @@ function Workspace({
     setPanel(null);
   }
   function open(which: typeof dialog) {
+    dossierRequest.current++;
+    setDossierDownload(null);
+    setExportingDossier(false);
     setPanel(null);
     setDialog(which);
     setError("");
@@ -727,8 +744,13 @@ function Workspace({
   }
   function reviewDeployment() {
     try {
+      const revision = exportProject({ ...project, topology: ref.current });
+      if (revision !== preparedRevision) {
+        setQualificationEvidence({});
+        setQualificationMode("lab");
+      }
       setPreparation(prepareDeployment(ref.current));
-      setPreparedRevision(exportProject({ ...project, topology: ref.current }));
+      setPreparedRevision(revision);
       open("preparation");
     } catch (e) {
       setError((e as Error).message);
@@ -740,23 +762,37 @@ function Workspace({
       reviewDeployment();
       return;
     }
+    if (qualificationMode === "intervention" && interventionBlockers(ref.current, qualificationEvidence).length) return;
     setConfigs(preparation.configurations);
     setConfigIndex(0);
     setCopied(false);
     open("scripts");
   }
   async function zip() {
+    const request = ++dossierRequest.current;
+    setError("");
+    setDossierDownload(null);
     try {
       if (preparedRevision !== exportProject({ ...project, topology: ref.current }))
         throw new Error("Le projet a changé. Vérifiez et générez de nouveau les fichiers.");
       const snapshot = { ...project, topology: snapshotTopology(ref.current) };
       setExportingDossier(true);
       const { createDeploymentDossier } = await import("./network/deploymentDossier");
-      download(`${safeName(snapshot.name)}-mise-en-service.zip`, await createDeploymentDossier(configs, snapshot));
+      const dossier = await createDeploymentDossier(configs, snapshot, {
+        mode: qualificationMode,
+        revision: await projectRevision(snapshot),
+        evidence: qualificationEvidence,
+      });
+      if (request !== dossierRequest.current) return;
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(dossier).buffer], { type: "application/zip" }));
+      setDossierDownload({
+        url,
+        filename: `${safeName(snapshot.name)}-${qualificationMode === "lab" ? "laboratoire" : "intervention"}.zip`,
+      });
     } catch (e) {
-      setError((e as Error).message);
+      if (request === dossierRequest.current) setError((e as Error).message);
     } finally {
-      setExportingDossier(false);
+      if (request === dossierRequest.current) setExportingDossier(false);
     }
   }
   function calculate() {
@@ -1024,6 +1060,10 @@ function Workspace({
               <span>Sécurité</span>
               {auditCount > 0 && <b className="issue-count">{auditCount}</b>}
             </button>
+            <button className="secondary" onClick={() => showPanel("change")}>
+              <FileText size={17} />
+              <span>Modifier l’existant</span>
+            </button>
             <button
               className="secondary"
               title="Annuler"
@@ -1210,13 +1250,14 @@ function Workspace({
           <MonitorPanel />
         </Modal>
       )}
-      {panel === "security" && (
+      {(panel === "security" || panel === "change") && (
         <Modal
-          title="Centre de sécurité et vérifications"
+          title={panel === "change" ? "Modifier un réseau existant" : "Centre de sécurité et vérifications"}
           close={() => setPanel(null)}
           wide
         >
           <SecurityCenter
+            initialTab={panel === "change" ? "verify" : "audit"}
             topology={topology}
             onUpdate={updateDeviceById}
             change={save}
@@ -1261,47 +1302,16 @@ function Workspace({
               </button>
             </div>
             {dialog === "preparation" && preparation && (
-              <div className="preparation-content">
-                <p>Vérifiez votre conception avant de générer les scripts et guides de configuration.</p>
-                <div className="preparation-summary">
-                  <strong>{preparation.devices.length} équipements</strong>
-                  <span>{preparation.findings.filter((issue) => issue.severity === "error").length} erreurs bloquantes</span>
-                  <span>{preparation.findings.filter((issue) => issue.severity === "warning").length} points à vérifier</span>
-                </div>
-                {preparation.findings.length > 0 && (
-                  <section>
-                    <h3>Contrôles de conception</h3>
-                    <ul className="preparation-findings">
-                      {[...preparation.findings].sort((a, b) => Number(a.severity !== "error") - Number(b.severity !== "error")).map((issue, index) => (
-                        <li key={index} className={issue.severity === "error" ? "error" : "muted"}>
-                          <strong>{issue.severity === "error" ? "À corriger" : "À vérifier"} — </strong>
-                          {issue.message}
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                <section>
-                  <h3>Ordre de mise en service proposé</h3>
-                  <p className="muted">Vérifiez les dépendances entre les équipements, notamment le contrôleur, le DNS et RADIUS.</p>
-                  <ol className="preparation-devices">
-                    {preparation.devices.map((entry) => (
-                      <li key={entry.id}>
-                        <strong>{entry.device.hostname} · {entry.site}</strong>
-                        <small>{entry.device.model ?? entry.device.vendor} · {entry.device.firmware || "Version à vérifier"}</small>
-                        <small>{entry.configuration?.filename ?? "Génération impossible"} · {entry.device.kind === "pc" ? "Guide poste client" : ({ declared: "Profil déclaré", generic: "Profil générique", unknown: "Modèle non identifié", unsupported: "Hors périmètre" }[entry.compatibility.status])}</small>
-                      </li>
-                    ))}
-                  </ol>
-                </section>
-                <p className="muted">Les contrôles portent sur le projet. Vérifiez les versions, les CVE et les configurations sur le matériel réel avant toute intervention.</p>
-                <div className="modal-actions">
-                  <button className="secondary" onClick={() => open(null)}>Retour au projet</button>
-                  <button className="primary" onClick={generate} disabled={preparation.findings.some((issue) => issue.severity === "error")}>
-                    <Code2 size={16}/> Générer scripts et guides
-                  </button>
-                </div>
-              </div>
+              <DeploymentPreparation
+                preparation={preparation}
+                topology={topology}
+                mode={qualificationMode}
+                evidence={qualificationEvidence}
+                onMode={setQualificationMode}
+                onEvidence={(id, value) => setQualificationEvidence((current) => ({ ...current, [id]: value }))}
+                onClose={() => open(null)}
+                onGenerate={generate}
+              />
             )}
             {dialog === "scripts" && (
               <>
@@ -1319,26 +1329,30 @@ function Workspace({
                     </button>
                   ))}
                 </div>
-                <p className="muted">Le dossier ZIP contient les scripts, le PDF, l’inventaire, les guides de mise en service et un manifeste de révision.</p>
+                <p className="muted">Le dossier {qualificationMode === "lab" ? "de laboratoire" : "d’intervention"} comprend les scripts, les guides, le PDF, le plan de câblage, les fiches de recette et leurs empreintes.</p>
                 {configs[configIndex]?.text !== preparation?.configurations[configIndex]?.text && (
                   <p className="error" role="status">Fichier modifié manuellement. Testez et revalidez ce contenu avant application.</p>
                 )}
                 <textarea
                   className="script-editor"
                   aria-label="Configuration générée"
+                  readOnly={qualificationMode === "intervention" || exportingDossier}
                   value={configs[configIndex]?.text ?? ""}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    setDossierDownload(null);
+                    setCopied(false);
                     setConfigs((current) =>
                       current.map((c, i) =>
                         i === configIndex ? { ...c, text: e.target.value } : c,
                       ),
-                    )
-                  }
+                    );
+                  }}
                 />
                 {configs[configIndex]?.instructions && (
                   <p className="muted">{configs[configIndex].instructions}</p>
                 )}
                 <div className="modal-actions">
+                  <button className="secondary" onClick={reviewDeployment}>Retour aux contrôles</button>
                   <button
                     className="secondary"
                     onClick={async () => {
@@ -1366,10 +1380,16 @@ function Workspace({
                     <Download size={16} />
                     Fichier
                   </button>
-                  <button className="primary" onClick={zip} disabled={exportingDossier}>
-                    <Download size={16} />
-                    {exportingDossier ? "Préparation du dossier…" : "Dossier de mise en service (ZIP)"}
-                  </button>
+                  {dossierDownload ? (
+                    <a className="primary report-download" href={dossierDownload.url} download={dossierDownload.filename}>
+                      <Download size={16} /> Télécharger le ZIP
+                    </a>
+                  ) : (
+                    <button className="primary" onClick={zip} disabled={exportingDossier}>
+                      <Download size={16} />
+                      {exportingDossier ? "Préparation du dossier…" : qualificationMode === "lab" ? "Préparer le ZIP laboratoire" : "Préparer le ZIP intervention"}
+                    </button>
+                  )}
                 </div>
               </>
             )}

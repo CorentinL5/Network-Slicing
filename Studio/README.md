@@ -1,4 +1,4 @@
-# Network Studio v5 (0.5.0)
+# Network Studio v6 (0.6.0)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -17,14 +17,16 @@ Node.js 24 est recommandé.
 
 ## Guide pour débutants
 
-1. Cliquez sur **Assistant** pour créer une maison, une entreprise, une école ou une infrastructure multisite. Choisissez les services nécessaires. L’assistant construit un exemple complet avec des plages d’adresses privées et des adresses WAN réservées à la documentation. Remplacez les valeurs WAN par celles de votre opérateur.
+1. Cliquez sur **Assistant** pour créer une maison, une entreprise, une école ou une infrastructure multisite. Choisissez les services, le nombre d’utilisateurs, le bloc IPv4 privé de départ et les noms de sites. Examinez l’aperçu des sous-réseaux et des équipements. L’assistant construit un exemple complet avec des adresses WAN réservées à la documentation. Remplacez les valeurs WAN par celles de votre opérateur.
 2. Ajoutez ou glissez des équipements depuis le catalogue. Reliez deux ports physiques libres sur les représentations de façade. Les couleurs indiquent les VLAN, les liaisons intersites logiques utilisent des traits pointillés.
 3. Cliquez sur un équipement. La configuration s’ouvre dans une fenêtre contextuelle avec un mode guidé, un mode avancé, un onglet Comprendre et un onglet Vérifier.
 4. Cliquez sur **Sites** pour nommer vos sites, définir leurs réseaux et leurs liaisons WAN, Internet ou VPN. Sélectionnez un site pour filtrer la topologie. Les réseaux ne doivent pas se chevaucher.
 5. Cliquez sur **VLSM** pour calculer des plages, enregistrer le plan et attribuer des adresses aux interfaces ou aux pools DHCP.
 6. Ouvrez **Sécurité** pour diagnostiquer les configurations, rechercher une CVE par produit et version et analyser une configuration ou des sorties de commandes. Le texte importé dans l’analyse locale reste temporaire.
 7. Ouvrez **Simuler** pour vérifier logiquement un ping et consulter les baux DHCP. Le diagnostic indique ce qui bloque.
-8. Cliquez sur **Vérifier et préparer**. Corrigez les erreurs bloquantes, examinez les avertissements et l’ordre proposé. Cliquez sur **Générer scripts et guides**. Prévisualisez les fichiers et téléchargez le dossier ZIP. Le fichier DEPLOIEMENT.md décrit les étapes propres à chaque équipement, VERIFICATION.md contient les contrôles à consigner, INVENTAIRE.md recense les équipements et les réseaux, DOSSIER.pdf regroupe la documentation et topologie.json permet de réimporter le projet. MANIFESTE.json associe les fichiers à une empreinte SHA-256 du projet et signale les configurations modifiées manuellement.
+8. Cliquez sur **Vérifier et préparer**. Choisissez **Laboratoire** pour concevoir et tester. Corrigez les erreurs bloquantes, examinez les avertissements et les dépendances. Pour une intervention, renseignez les versions exactes des équipements dans le projet et les références d’essais réussis par modèle.
+9. Cliquez sur **Générer scripts et guides**, puis **Préparer le ZIP** et **Télécharger le ZIP**. Le dossier contient les configurations, les guides, l’inventaire, la topologie, le PDF, les contrôles de recette, le plan de câblage, les dépendances, la qualification et le manifeste SHA-256.
+10. Pour un réseau déjà installé, ouvrez **Modifier l’existant**, sélectionnez un équipement Cisco IOS/IOS XE et collez sa configuration. Comparez au projet, examinez les écarts et exportez les changements réversibles proposés. Le texte brut reste dans la fenêtre.
 
 Les projets v1/v2 restent importables. Le stockage navigateur conserve les projets v3. Les secrets ne font pas partie des champs de configuration et les clés de secrets connues sont retirées des topologies importées. Après génération, saisissez les secrets directement sur l’équipement ou le serveur. Conservez une copie JSON avant de changer de navigateur.
 
@@ -53,16 +55,20 @@ La recherche CVE utilise l’API **NVD 2.0** en direct, sans clé API, et le dic
 
 Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directement joignable, ACL ICMP, OSPF intra-aire approximatif et règles ICMP FortiGate avec retour stateful. La simulation ne reproduit pas l’intégralité des protocoles réels. NAT, VIP, tunnels VPN, routage BGP, convergence multi-aire, IPv6, redondance STP/LACP/VRRP, Wi-Fi et trafic applicatif ne sont pas simulés. Le relais DHCP peut être configuré mais son trafic n’est pas simulé.
 
-Aucune connexion directe aux appareils n’est effectuée. Les configurations sont destinées au laboratoire. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
+Aucune connexion directe aux appareils n’est effectuée. Les configurations peuvent être exportées pour le laboratoire ou pour une intervention préparée avec des essais déclarés. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
 
 ## Architecture
 
-### V6 en développement — Conception et mise en service
+### V6 — Conception, qualification et mise en service
 
-- Contrôle avant génération des incohérences de topologie, de l’adressage, des profils et des contraintes des adaptateurs. Les erreurs bloquent les exports de configuration. Les avertissements décrivent les vérifications restantes.
-- Dossier de mise en service par équipement, avec ports à relier, prérequis, ordre proposé, contrôles et récupération. L’ordre par type d’équipement doit être adapté aux dépendances réelles.
-- Archive ZIP et PDF liés par l’empreinte SHA-256 de la topologie exportée. Le manifeste permet de contrôler l’intégrité des fichiers du dossier. Les empreintes ne constituent pas une signature ni une qualification du matériel.
-- À poursuivre : dépendances explicites, procédures de modification de réseaux existants, parcours de qualification laboratoire/production et critères de couverture constructeur.
+- **Assistant pédagogique** : dimensionnement de 1 à 200 adresses DHCP utilisateurs par site, choix d’un bloc privé /16, noms de sites, aperçu des réseaux et des équipements avant création. Les modèles guidés couvrent jusqu’à cinq sites et des sous-réseaux /24. L’éditeur et VLSM permettent des conceptions personnalisées.
+- **Contrôles préalables** : vérification de la topologie, de l’adressage, des profils et des contraintes des adaptateurs. Les erreurs bloquent les exports de configuration. Les avertissements décrivent les vérifications restantes.
+- **Dépendances** : ordonnancement par phase suivant les liaisons et les fournisseurs identifiés (passerelles, DHCP, RADIUS). Les références de DNS, NTP, SNMP, Syslog, BGP, OSPF, VPN et contrôleurs sont consignées comme contrôles. Les cycles non résolus bloquent les dossiers d’intervention.
+- **Qualification** : matrice par modèle, version et fonctionnalité, distinguant générateur déclaré, procédure guidée et couverture à confirmer. Le mode intervention demande une version connue, des paramètres réels, un essai déclaré réussi par équipement et une référence de preuve. Les modifications manuelles des scripts exigent un nouveau dossier de laboratoire. Les déclarations d’essais sont temporaires dans l’éditeur et incluses dans l’export intervention.
+- **Modification Cisco IOS/IOS XE** : comparaison locale et plan de changement limité aux noms d’équipement et de VLAN, à l’état administratif explicite et aux VLAN access/trunk dont l’état initial est connu. Les valeurs inconnues et les autres écarts restent soumis à une revue manuelle. Les commandes et le retour arrière sont proposés dans le guide.
+- **Dossier professionnel** : ZIP et PDF liés par l’empreinte SHA-256 de la topologie exportée. Les fichiers DEPLOIEMENT.md, VERIFICATION.md, INVENTAIRE.md, QUALIFICATION.md et INTERVENTION.md documentent les étapes et la récupération. CABLAGE.csv, DEPENDANCES.csv et RECETTE.csv contiennent des tableaux de travail, résultats attendus et champs de preuve. MANIFESTE.json permet de contrôler l’intégrité des fichiers. Les empreintes ne sont pas signées et le studio ne vérifie pas les essais physiques.
+
+Le dossier professionnel est accessible en bêta locale pour qualification et retours des techniciens. L’activation commerciale des fonctionnalités Pro reste à effectuer via le service d’abonnement et les droits côté serveur.
 
 ### V5 — Exploitation et infrastructure physique
 
@@ -70,7 +76,7 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations so
 - **Supervision** : import de plusieurs instantanés JSON SNMPv3 du collecteur Go, état des cibles, débits, compteurs d'erreurs et alertes. Les indicateurs ne sont pas assimilés à une preuve de panne électrique. Les rapports locaux restent en mémoire.
 - **Sécurité > Collecte locale** : les observations LLDP/CDP des commandes Cisco réussies et complètes proposent des liaisons entre ports identifiés. Chaque liaison doit être approuvée. Les correspondances ambiguës et ports occupés restent à vérifier.
 - **Sécurité > Sauvegardes** : historique des manifestes d'archives locales chiffrées. La comparaison Cisco permet d'exporter un plan de modification et de récupération à valider en laboratoire.
-- **Cloud** : supervision facultative des projets distants via les agents mTLS enregistrés par l'administrateur. La bêta reste soumise à une inscription et aux droits de projet. La facturation réelle et les commandes d'écriture sur les équipements nécessitent une qualification séparée.
+- **Cloud** : supervision facultative des projets distants via les agents mTLS enregistrés par l'administrateur. La bêta reste soumise à une inscription et aux droits de projet. La facturation réelle nécessite une qualification séparée.
 
 ### Socle professionnel V4
 

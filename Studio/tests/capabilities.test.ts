@@ -31,11 +31,15 @@ test("compatibility reports declared, generic, unknown and unsupported inputs", 
   assert.equal(assessDeviceCompatibility(cisco, vendors).status, "unknown");
   const fortigate = vendors.fortinet.createDevice("firewall", "FW1");
   assert.equal(assessDeviceCompatibility(fortigate, vendors).status, "generic");
+  assert.equal(assessDeviceCompatibility(fortigate, vendors).versionStatus, "missing");
+  fortigate.firmware = "7.4.3";
+  assert.equal(assessDeviceCompatibility(fortigate, vendors).versionStatus, "target");
   fortigate.firmware = "7.2.1";
   assert.equal(
     assessDeviceCompatibility(fortigate, vendors).status,
     "unsupported",
   );
+  assert.equal(assessDeviceCompatibility(fortigate, vendors).versionStatus, "outside");
   cisco.vendor = "unknown";
   assert.equal(assessDeviceCompatibility(cisco, vendors).status, "unsupported");
 });

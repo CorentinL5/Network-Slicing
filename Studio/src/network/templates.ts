@@ -10,6 +10,9 @@ export interface WizardOptions {
   dmz: boolean;
   windows: boolean;
   radius: boolean;
+  siteNames?: string[];
+  addressBase?: string;
+  userCount?: number;
 }
 export function defaultsFor(scenario: Scenario): WizardOptions {
   return {
@@ -26,6 +29,31 @@ export function defaultsFor(scenario: Scenario): WizardOptions {
     windows: scenario !== "home",
     radius: scenario === "school",
   };
+}
+/** Validate the addressing plan used by the guided templates. */
+export function validateWizardOptions(options: WizardOptions) {
+  const count = options.scenario === "multisite" ? options.siteCount : 1;
+  if (!Number.isInteger(count) || count < 1 || count > 5)
+    throw new Error("Choisissez entre 1 et 5 sites.");
+  const base = options.addressBase ?? "10.1.0.0";
+  const parts = base.split(".");
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255) ||
+      parts[2] !== "0" || parts[3] !== "0")
+    throw new Error("Saisissez une adresse réseau privée alignée sur /16, par exemple 10.1.0.0.");
+  const [first, second] = parts.map(Number);
+  const privateBlock = first === 10 || (first === 172 && second >= 16 && second + count - 1 <= 31) ||
+    (first === 192 && second === 168 && count === 1);
+  if (!privateBlock || second + count - 1 > 255)
+    throw new Error("Les réseaux des sites doivent rester dans une plage IPv4 privée.");
+  const hosts = options.userCount ?? 200;
+  if (!Number.isInteger(hosts) || hosts < 1 || hosts > 200)
+    throw new Error("Choisissez entre 1 et 200 utilisateurs par site.");
+  const names = Array.from({ length: count }, (_, index) =>
+    options.siteNames?.[index]?.trim() || (index === 0 ? "Site principal" : `Agence ${index + 1}`));
+  if (names.some((name) => name.length > 60 || /[\r\n]/.test(name)) ||
+      new Set(names.map((name) => name.toLowerCase())).size !== count)
+    throw new Error("Utilisez des noms de site distincts de 60 caractères maximum.");
+  return { first, second, hosts, names, count };
 }
 function device(
   id: string,
@@ -47,9 +75,7 @@ function device(
   };
 }
 export function buildTemplate(options: WizardOptions): Topology {
-  const count = options.scenario === "multisite" ? options.siteCount : 1;
-  if (!Number.isInteger(count) || count < 1 || count > 5)
-    throw new Error("Choisissez entre 1 et 5 sites.");
+  const { first, second, hosts, names, count } = validateWizardOptions(options);
   const topology: Topology = {
     nodes: [],
     edges: [],
@@ -73,13 +99,13 @@ export function buildTemplate(options: WizardOptions): Topology {
   for (let index = 1; index <= count; index++) {
     const site: Site = {
       id: `site-${index}`,
-      name: index === 1 ? "Site principal" : `Agence ${index}`,
-      network: `10.${index}.0.0`,
+      name: names[index - 1],
+      network: `${first}.${second + index - 1}.0.0`,
       prefix: 16,
     };
     topology.sites!.push(site);
     const y = (index - 1) * 680;
-    const net = (v: number, host = 0) => `10.${index}.${v}.${host}`;
+    const net = (v: number, host = 0) => `${first}.${second + index - 1}.${v}.${host}`;
     const wan = `192.0.2.${index * 4 + 2}`;
     function add(
       kind: DeviceKind,
@@ -94,13 +120,14 @@ export function buildTemplate(options: WizardOptions): Topology {
       return n;
     }
     function pool(v: number, name: string, dns = "1.1.1.1"): DhcpPool {
+      const firstHost = v === 10 ? Math.min(100, 255 - hosts) : 100;
       return {
         name,
         address: net(v),
         prefix: 24,
         gateway: net(v, 1),
-        first: net(v, 100),
-        last: net(v, 254),
+        first: net(v, firstHost),
+        last: net(v, v === 10 ? firstHost + hosts - 1 : 254),
         dns,
       };
     }
@@ -162,7 +189,7 @@ export function buildTemplate(options: WizardOptions): Topology {
     pc.data.ports[0].dhcp = true;
     link(fw, 1, sw, 0);
     link(sw, 1, pc, 0);
-    allocation(10, "Utilisateurs", 200);
+    allocation(10, "Utilisateurs", hosts);
     if (options.windows) {
       const srv = add("server", "servers", "SRV", 600, 160, "windows2025");
       Object.assign(srv.data.ports[0], {

@@ -10,31 +10,7 @@ import {
   type Capability,
 } from "../vendors/capabilities";
 import { vendors } from "../vendors";
-const capabilityLabels: Record<Capability, string> = {
-  ipv4: "Adressage IPv4",
-  vlan: "VLAN",
-  trunk: "Liaisons trunk",
-  interVlan: "Routage inter-VLAN",
-  staticRoutes: "Routes statiques",
-  dhcp: "DHCP",
-  ospf: "OSPF",
-  acl: "ACL",
-  nat: "NAT",
-  stp: "STP",
-  lag: "Agrégation de liens",
-  ipv6: "IPv6",
-  bgp: "BGP",
-  vrrp: "VRRP",
-  wifi: "Wi-Fi",
-  firewall: "Pare-feu",
-  vpn: "VPN",
-  dns: "DNS",
-  ad: "Active Directory",
-  radius: "RADIUS",
-  ntp: "NTP",
-  snmp: "SNMP",
-  syslog: "Syslog",
-};
+import { capabilityLabels, coverageLabels, qualificationForDevice } from "../network/qualification";
 export function DeviceEditor({
   device,
   sites,
@@ -142,6 +118,15 @@ export function DeviceEditor({
       {tab === "guide" && <TechnologyGuide device={device} />}
       {tab === "verify" && (
         <>
+          <div className="compatibility-summary">
+            <strong>Qualification du matériel et de la version</strong>
+            <p className="muted">Les capacités déclarées décrivent les générateurs. Pour une intervention, consignez un essai réussi sur le modèle et la version réels.</p>
+            <ul>
+              {qualificationForDevice(device.hostname, device).features.map((feature) => (
+                <li key={feature.capability}>{feature.label} — {coverageLabels[feature.mode]}</li>
+              ))}
+            </ul>
+          </div>
           <div className="compatibility-summary">
             <strong>Compatibilité du profil</strong>
             <p>

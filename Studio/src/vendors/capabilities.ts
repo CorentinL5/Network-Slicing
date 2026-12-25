@@ -50,7 +50,7 @@ export interface VendorCapabilityProfile {
 
 const switchFeatures = { vlan: "generated", trunk: "generated" } as const;
 const routerFeatures = { ipv4: "generated" } as const;
-const controllerFeatures = { vlan: "guided", trunk: "guided" } as const;
+const controllerFeatures = { vlan: "guided", trunk: "guided", ipv4: "guided" } as const;
 const declarations: Record<
   string,
   Partial<Record<DeviceKind, CapabilityDeclaration>>
@@ -229,6 +229,7 @@ export function getVendorCapabilityCatalog(
 
 export interface CompatibilityAssessment {
   status: "declared" | "generic" | "unknown" | "unsupported";
+  versionStatus: "missing" | "target" | "outside" | "unchecked";
   profile?: VendorCapabilityProfile;
   messages: string[];
 }
@@ -239,9 +240,13 @@ export function assessDeviceCompatibility(
   registry: Record<string, VendorAdapter>,
 ): CompatibilityAssessment {
   const adapter = registry[device.vendor];
+  const pattern = declarations[device.vendor]?.[device.kind]?.firmwarePattern;
+  const versionStatus: CompatibilityAssessment["versionStatus"] = !device.firmware?.trim()
+    ? "missing" : !pattern ? "unchecked" : pattern.test(device.firmware) ? "target" : "outside";
   if (!adapter || !adapter.deviceKinds.includes(device.kind)) {
     return {
       status: "unsupported",
+      versionStatus,
       messages: ["Constructeur ou type d’équipement absent du catalogue."],
     };
   }
@@ -251,19 +256,17 @@ export function assessDeviceCompatibility(
   const profile = profiles.find(
     (entry) => entry.modelName && entry.modelName === device.model,
   );
-  if (
-    device.vendor === "fortinet" &&
-    device.firmware &&
-    !declarations.fortinet.firewall?.firmwarePattern?.test(device.firmware)
-  ) {
+  if (versionStatus === "outside") {
     return {
       status: "unsupported",
+      versionStatus,
       messages: ["Le générateur FortiGate cible FortiOS 7.4."],
     };
   }
   if (profile?.declaredProfile) {
     return {
       status: "declared",
+      versionStatus,
       profile,
       messages: [
         "Profil déclaré. Vérifiez la version et les fonctions sur le matériel cible.",
@@ -289,6 +292,7 @@ export function assessDeviceCompatibility(
   ) {
     return {
       status: "generic",
+      versionStatus,
       profile: generic,
       messages: [
         "Profil générique. Vérifiez les ports et la version sur le matériel cible.",
@@ -297,6 +301,7 @@ export function assessDeviceCompatibility(
   }
   return {
     status: "unknown",
+    versionStatus,
     messages: ["Le modèle enregistré ne correspond à aucun profil déclaré."],
   };
 }

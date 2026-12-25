@@ -11,9 +11,11 @@ import {
 import {
   defaultsFor,
   buildTemplate,
+  validateWizardOptions,
   type Scenario,
 } from "../network/templates";
 import type { Project } from "../network/projects";
+import "./ProjectWizard.css";
 const options = [
   {
     id: "home" as const,
@@ -52,6 +54,17 @@ export function ProjectWizard({
     setChoice(defaultsFor(scenario));
     setStep(1);
   }
+  function preview() {
+    try {
+      if (!choice.name.trim()) throw new Error("Donnez un nom au projet.");
+      validateWizardOptions(choice);
+      buildTemplate(choice);
+      setError("");
+      setStep(2);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   function finish() {
     try {
       if (!choice.name.trim()) throw new Error("Donnez un nom au projet.");
@@ -64,6 +77,7 @@ export function ProjectWizard({
       setError((e as Error).message);
     }
   }
+  const previewTopology = step === 2 ? buildTemplate(choice) : null;
   return (
     <div className="wizard">
       <div className="step-progress">
@@ -116,6 +130,34 @@ export function ProjectWizard({
               />
             </label>
           )}
+          <fieldset className="wizard-addressing">
+            <legend>Dimensionnement et adresses</legend>
+            <label>
+              Utilisateurs par site
+              <input type="number" min={1} max={200} value={choice.userCount ?? 200}
+                onChange={(e) => setChoice({ ...choice, userCount: Number(e.target.value) })} />
+              <small>Nombre maximal d’adresses attribuables par DHCP dans le réseau utilisateurs.</small>
+            </label>
+            <label>
+              Adresse privée de départ
+              <input value={choice.addressBase ?? "10.1.0.0"}
+                onChange={(e) => setChoice({ ...choice, addressBase: e.target.value })} />
+              <small>Chaque site reçoit un bloc /16 distinct. Exemple 10.1.0.0 puis 10.2.0.0.</small>
+            </label>
+            {choice.scenario === "multisite" && Array.from({ length: choice.siteCount }, (_, index) => (
+              <label key={index}>
+                Nom du site {index + 1}
+                <input value={choice.siteNames?.[index] ?? (index === 0 ? "Site principal" : `Agence ${index + 1}`)}
+                  onChange={(e) => {
+                    const siteNames = Array.from({ length: choice.siteCount }, (_, i) =>
+                      choice.siteNames?.[i] ?? (i === 0 ? "Site principal" : `Agence ${i + 1}`));
+                    siteNames[index] = e.target.value;
+                    setChoice({ ...choice, siteNames });
+                  }} />
+              </label>
+            ))}
+          </fieldset>
+          <h3>Services à inclure</h3>
           {[
             {
               key: "guest",
@@ -170,7 +212,7 @@ export function ProjectWizard({
               <ArrowLeft size={16} />
               Retour
             </button>
-            <button className="primary" onClick={() => setStep(2)}>
+            <button className="primary" onClick={preview}>
               Continuer
               <ArrowRight size={16} />
             </button>
@@ -187,13 +229,27 @@ export function ProjectWizard({
             {choice.guest ? "Les invités seront isolés. " : ""}
             {choice.dmz ? "Une DMZ dédiée sera créée. " : ""}
           </p>
+          {previewTopology && (
+            <div className="wizard-preview">
+              {previewTopology.sites?.map((site) => (
+                <section key={site.id}>
+                  <strong>{site.name} · {site.network}/{site.prefix}</strong>
+                  <ul>
+                    {previewTopology.plan?.filter((subnet) => subnet.name.startsWith(site.name + " - ")).map((subnet) => (
+                      <li key={subnet.name}>{subnet.name.slice(site.name.length + 3)} · {subnet.network}/{subnet.prefix} · {subnet.hosts} hôtes prévus</li>
+                    ))}
+                  </ul>
+                  <small>{previewTopology.nodes.filter((node) => node.data.siteId === site.id).length} équipements prévus</small>
+                </section>
+              ))}
+            </div>
+          )}
           <div className="guide-note">
-            <strong>Adresses d’exemple</strong>
+            <strong>Points à compléter</strong>
             <p>
-              Les réseaux privés sont attribués automatiquement. Les IP WAN
-              192.0.2.x sont réservées à la documentation. Remplacez-les par
-              celles communiquées par votre opérateur avant de générer une
-              configuration de production.
+              Les IP WAN 192.0.2.x sont réservées à la documentation. Remplacez-les
+              par celles de votre opérateur. Les mots de passe, certificats et
+              secrets VPN doivent être renseignés sur les équipements.
             </p>
           </div>
           <div className="modal-actions">
