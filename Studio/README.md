@@ -1,10 +1,10 @@
-# Network Studio v3 (0.3.0)
+# Network Studio v5 (0.5.0)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
 ## Démarrage
 
-[Ouvrir Network Studio](https://corentinl5.github.io/Network-Slicing/Studio/)
+[Ouvrir Network Studio](https://corentinl5.github.io/Network-Studio/Studio/)
 
 Pour le développement local :
 
@@ -93,7 +93,7 @@ npm run lint
 npm run build
 ```
 
-GitHub Actions exécute les trois vérifications avant de publier le site sous `/Network-Slicing/Studio/`. La version JavaScript historique reste disponible sous `/Network-Slicing/JavaScript/`.
+GitHub Actions exécute les trois vérifications avant de publier le site sous `/Network-Studio/Studio/`. La version JavaScript historique reste disponible sous `/Network-Studio/JavaScript/`.
 
 ## Références officielles
 

@@ -341,7 +341,7 @@ function App() {
           </div>
           <div>
             <strong>Network Studio</strong>
-            <small>Network-Slicing</small>
+            <small>Conception réseau</small>
           </div>
         </div>
         <div className="project-controls">

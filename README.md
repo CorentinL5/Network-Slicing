@@ -1,12 +1,12 @@
-# Projet de Calcul du Découpage de Réseau
+# Network Studio
 
-Bienvenue sur le projet de calcul de découpage de réseau ! Ce dépôt propose une implémentation du calculateur dans plusieurs langages de programmation. 🚀
+Concevez, vérifiez et préparez la mise en service de réseaux multiconstructeurs avec des topologies visuelles, des scripts et des guides.
 
 ---
 
-## Network Studio
+## Conception réseau
 
-Network Studio permet de dessiner une topologie, de planifier les sous-réseaux, de simuler la connectivité et de générer les configurations multiconstructeurs. [Ouvrir Network Studio](https://corentinl5.github.io/Network-Slicing/Studio/) · [Documentation](Studio/README.md).
+Network Studio permet de dessiner une topologie, de planifier les sous-réseaux, de simuler la connectivité et de générer les configurations multiconstructeurs. [Ouvrir Network Studio](https://corentinl5.github.io/Network-Studio/Studio/) · [Documentation](Studio/README.md).
 
 La version communautaire reste accessible localement. Le socle de la future offre Pro comprend une API authentifiée, des projets distants avec révisions, un environnement de paiement de test et l’infrastructure de préproduction. Le [collecteur local](Agent/README.md) fournit les premières observations SSH en lecture seule. Consultez la [documentation de la plateforme](Platform/README.md), les [modèles de déploiement VPS](Deployment/README.md) et la [politique de sécurité](SECURITY.md) pour connaître les conditions de mise en service.
 
