@@ -1,7 +1,7 @@
 {
   "name": "network-studio",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,6 +14,8 @@
     "@xyflow/react": "^13.1.0",
     "fflate": "^0.8.4",
     "lucide-react": "^1.96.0",
+    "oidc-client-ts": "^3.5.0",
+    "pdf-lib": "1.17.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

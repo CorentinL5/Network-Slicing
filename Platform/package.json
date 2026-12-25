@@ -1,0 +1,31 @@
+{
+  "name": "network-studio-platform",
+  "version": "0.1.0",
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "check": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@fastify/rate-limit": "11.3.1",
+    "@paddle/paddle-node-sdk": "3.13.0",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.1.2"
+  }
+}

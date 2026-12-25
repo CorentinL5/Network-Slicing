@@ -18,6 +18,11 @@ import {
 import type { Topology } from "../network/projects";
 import type { Device } from "../network/model";
 import { verificationCommands } from "../network/verification";
+import {
+  MAX_CONFIGURATION_LENGTH,
+  reviewCiscoConfiguration,
+} from "../network/ciscoReview";
+import { AgentReportPanel } from "./AgentReportPanel";
 function FindingList({ findings }: { findings: AuditFinding[] }) {
   return findings.length ? (
     <div className="findings-list">
@@ -59,7 +64,7 @@ export function SecurityCenter({
   onUpdate: (id: string, patch: Partial<Device>) => void;
   download: (name: string, content: string) => void;
 }) {
-  const [tab, setTab] = useState<"audit" | "cve" | "verify">("audit"),
+  const [tab, setTab] = useState<"audit" | "cve" | "verify" | "agent">("audit"),
     [site, setSite] = useState("all"),
     [deviceId, setDeviceId] = useState(topology.nodes[0]?.id ?? ""),
     [query, setQuery] = useState(
@@ -71,9 +76,19 @@ export function SecurityCenter({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [raw, setRaw] = useState(""),
-    [imported, setImported] = useState<AuditFinding[] | null>(null);
+    [imported, setImported] = useState<AuditFinding[] | null>(null),
+    [review, setReview] = useState<ReturnType<
+      typeof reviewCiscoConfiguration
+    > | null>(null);
   const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+  const importSequence = useRef(0);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+      importSequence.current++;
+    },
+    [],
+  );
   const node = topology.nodes.find((n) => n.id === deviceId),
     findings = auditTopology(topology).filter(
       (f) =>
@@ -86,6 +101,7 @@ export function SecurityCenter({
         ),
     );
   function select(id: string) {
+    importSequence.current++;
     controller.current?.abort();
     setBusy(false);
     setDeviceId(id);
@@ -95,6 +111,9 @@ export function SecurityCenter({
     setProducts([]);
     setPage(null);
     setError("");
+    setReview(null);
+    setRaw("");
+    setImported(null);
   }
   async function run<T>(
     task: (signal: AbortSignal) => Promise<T>,
@@ -189,7 +208,15 @@ export function SecurityCenter({
           <FileText size={17} />
           Vérifications
         </button>
+        <button
+          className={tab === "agent" ? "active" : ""}
+          onClick={() => setTab("agent")}
+        >
+          <FileText size={17} />
+          Collecte locale
+        </button>
       </div>
+      {tab === "agent" && <AgentReportPanel />}
       {tab === "audit" && (
         <>
           <div className="guide-note">
@@ -548,16 +575,72 @@ export function SecurityCenter({
             <textarea
               className="audit-input"
               value={raw}
-              onChange={(e) => setRaw(e.target.value)}
+              onChange={(e) => {
+                importSequence.current++;
+                if (e.target.value.length > MAX_CONFIGURATION_LENGTH) {
+                  setRaw("");
+                  setError(
+                    "Configuration trop volumineuse (512 000 caractères maximum).",
+                  );
+                  setReview(null);
+                  setImported(null);
+                  return;
+                }
+                setRaw(e.target.value);
+                setReview(null);
+                setImported(null);
+                setError("");
+              }}
               placeholder="Collez les informations que vous souhaitez vérifier"
             />
           </label>
+          <label>
+            Importer une configuration texte
+            <input
+              type="file"
+              accept=".txt,.cfg,.conf,.log,text/plain"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                const sequence = ++importSequence.current;
+                setRaw("");
+                setReview(null);
+                setImported(null);
+                try {
+                  if (file.size > MAX_CONFIGURATION_LENGTH)
+                    throw new Error(
+                      "Fichier trop volumineux (512 Ko maximum).",
+                    );
+                  const source = await file.text();
+                  if (sequence !== importSequence.current) return;
+                  if (source.includes("\0"))
+                    throw new Error("Sélectionnez un fichier texte.");
+                  setRaw(source);
+                  setError("");
+                } catch (e) {
+                  if (sequence === importSequence.current)
+                    setError((e as Error).message);
+                }
+              }}
+            />
+          </label>
+          <p className="muted">
+            Pour Cisco IOS/IOS XE, collez la sortie complète de show
+            running-config afin de comparer les VLAN, interfaces et adresses
+            explicites au projet. Les données restent dans cette fenêtre. Les
+            commandes non reconnues et les valeurs implicites ne sont pas
+            interprétées.
+          </p>
           <div className="modal-actions">
             <button
               className="secondary"
               onClick={() => {
+                importSequence.current++;
                 setRaw("");
                 setImported(null);
+                setReview(null);
+                setError("");
               }}
             >
               Effacer
@@ -569,8 +652,94 @@ export function SecurityCenter({
             >
               Analyser localement
             </button>
+            {node?.data.vendor === "cisco" && node.data.kind !== "pc" && (
+              <button
+                className="primary"
+                disabled={!raw.trim()}
+                onClick={() => {
+                  try {
+                    setReview(reviewCiscoConfiguration(node.data, raw));
+                    setError("");
+                  } catch (e) {
+                    setError((e as Error).message);
+                    setReview(null);
+                  }
+                }}
+              >
+                Comparer au projet
+              </button>
+            )}
           </div>
           {imported && <FindingList findings={imported} />}
+          {review && (
+            <section>
+              <h3>État observé et état souhaité</h3>
+              <p className="muted">
+                {
+                  review.differences.filter(
+                    (item) => item.status === "different",
+                  ).length
+                }{" "}
+                écarts explicites ·{" "}
+                {
+                  review.differences.filter((item) => item.status === "unknown")
+                    .length
+                }{" "}
+                valeurs indéterminées · {review.unsupportedLines} lignes hors
+                périmètre. Ce rapport partiel ne valide pas toute la
+                configuration.
+              </p>
+              <div className="table-wrap">
+                <table className="configuration-review">
+                  <thead>
+                    <tr>
+                      <th>Équipement / ressource</th>
+                      <th>Paramètre</th>
+                      <th>Observé</th>
+                      <th>Souhaité</th>
+                      <th>Résultat</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {review.differences.map((item) => (
+                      <tr key={`${item.resource}:${item.setting}`}>
+                        <td>
+                          {item.resource === "global"
+                            ? "Équipement"
+                            : item.resource}
+                        </td>
+                        <td>{item.setting}</td>
+                        <td>{item.observed ?? "Indéterminé"}</td>
+                        <td>{item.desired}</td>
+                        <td>
+                          <span className={`review-status ${item.status}`}>
+                            {
+                              {
+                                match: "Identique",
+                                different: "Écart",
+                                unknown: "À vérifier",
+                              }[item.status]
+                            }
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <button
+                className="secondary"
+                onClick={() =>
+                  download(
+                    "comparaison-cisco.json",
+                    JSON.stringify(review, null, 2),
+                  )
+                }
+              >
+                Exporter la comparaison JSON
+              </button>
+            </section>
+          )}
         </>
       )}
       {error && (

@@ -34,6 +34,7 @@ export interface SimulationResult {
   reachable: boolean;
   path: string[];
   message: string;
+  status: "reachable" | "blocked" | "unknown";
 }
 const switching = (device: Device) =>
   device.kind === "switch" || device.kind === "ap";
@@ -308,10 +309,14 @@ function walk(
   let current = start,
     path = [start.node.id];
   const visited = new Set<string>();
-  const failure = (message: string): SimulationResult => ({
+  const failure = (
+    message: string,
+    status: "blocked" | "unknown" = "blocked",
+  ): SimulationResult => ({
     reachable: false,
     path,
     message,
+    status,
   });
   const peer = (out: Endpoint, address: string) =>
     all.find(
@@ -326,7 +331,12 @@ function walk(
       current.node.id === target.node.id &&
       (current.address === target.address || routing(current.node.data))
     )
-      return { reachable: true, path, message: "Destination atteinte." };
+      return {
+        reachable: true,
+        path,
+        message: "Destination atteinte.",
+        status: "reachable",
+      };
     const key = endpointKey(current);
     if (visited.has(key)) return failure("Boucle de routage détectée.");
     visited.add(key);
@@ -467,6 +477,7 @@ function walk(
         if (rule.nat)
           return failure(
             `${current.node.data.hostname} : NAT de cette règle non simulé.`,
+            "unknown",
           );
         if (!reply) acceptedFlows.add(key);
       }
@@ -480,6 +491,7 @@ function walk(
     )
       return failure(
         `${hop.next.node.data.hostname} : accès local au pare-feu non simulé.`,
+        "unknown",
       );
     if (!aclAllows(hop.next, start.address, target.address))
       return failure(
@@ -498,23 +510,46 @@ export function simulatePing(
       (issue) => issue.severity === "error",
     );
     if (invalid)
-      return { reachable: false, path: [], message: invalid.message };
+      return {
+        reachable: false,
+        path: [],
+        message: invalid.message,
+        status: "unknown",
+      };
     const all = resolveEndpoints(topology).filter((e) => e.address);
     const source = all.find((e) => e.node.id === sourceId),
       target = all.find((e) => e.node.id === targetId);
     if (!source || !target || sourceId === targetId)
       return {
         reachable: false,
+        status: "unknown",
         path: [],
         message:
           "Sélectionnez deux équipements distincts avec une IPv4 active (statique ou DHCP).",
       };
-    if (topology.nodes.some((n) => n.data.nat))
+    const unsupported = topology.nodes.flatMap(({ data }) => [
+      ...(data.nat ? [`${data.hostname} (NAT Cisco)`] : []),
+      ...(data.bgp ? [`${data.hostname} (BGP)`] : []),
+      ...(data.vrrp?.length ? [`${data.hostname} (VRRP)`] : []),
+      ...(data.firewall?.vpn.length ? [`${data.hostname} (VPN)`] : []),
+      ...(data.bundles?.length ? [`${data.hostname} (LACP)`] : []),
+    ]);
+    const ospfAreas = new Set(
+      topology.nodes.flatMap(({ data }) =>
+        data.ospf
+          ? data.ports.flatMap((port) =>
+              port.ospfArea === undefined ? [] : [port.ospfArea],
+            )
+          : [],
+      ),
+    );
+    if (ospfAreas.size > 1) unsupported.push("OSPF multi-aire");
+    if (unsupported.length)
       return {
         reachable: false,
+        status: "unknown",
         path: [],
-        message:
-          "La simulation logique de NAT n’est pas encore prise en charge.",
+        message: `Technologies non prises en charge par cette simulation : ${unsupported.join(", ")}.`,
       };
     const acceptedFlows = new Set<string>();
     const outward = walk(topology, all, source, target, acceptedFlows);
@@ -524,15 +559,38 @@ export function simulatePing(
       return { ...back, message: `Trajet retour : ${back.message}` };
     return {
       ...outward,
+      status: "reachable",
       message: `ICMP ${source.address} → ${target.address} : aller-retour possible.`,
     };
   } catch (e) {
     return {
       reachable: false,
+      status: "unknown",
       path: [],
       message: `Configuration invalide : ${(e as Error).message}`,
     };
   }
+}
+
+export function simulateLinkFailure(
+  topology: Topology,
+  sourceId: string,
+  targetId: string,
+  edgeId: string,
+) {
+  if (!topology.edges.some((edge) => edge.id === edgeId))
+    throw new Error("Liaison introuvable.");
+  return {
+    before: simulatePing(topology, sourceId, targetId),
+    after: simulatePing(
+      {
+        ...topology,
+        edges: topology.edges.filter((edge) => edge.id !== edgeId),
+      },
+      sourceId,
+      targetId,
+    ),
+  };
 }
 export function listDhcpLeases(topology: Topology) {
   return resolveEndpoints(topology)

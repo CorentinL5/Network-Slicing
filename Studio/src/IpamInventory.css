@@ -1,0 +1,60 @@
+.ipam-inventory {
+  color: #23364b;
+  display: grid;
+  gap: 16px;
+}
+.ipam-inventory .ipam-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ipam-inventory .ipam-toolbar label {
+  min-width: 160px;
+}
+.ipam-inventory .ipam-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ipam-inventory button {
+  cursor: pointer;
+  border: 1px solid #d5dfeb;
+  border-radius: 6px;
+  padding: 8px 11px;
+  background: #fff;
+  color: #344c65;
+  font: inherit;
+}
+.ipam-inventory button[aria-pressed="true"] {
+  background: #2165ad;
+  color: #fff;
+  border-color: #2165ad;
+}
+.ipam-inventory .ipam-scroll {
+  overflow: auto;
+  border: 1px solid #dce5ef;
+  border-radius: 8px;
+}
+.ipam-inventory table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.ipam-inventory th,
+.ipam-inventory td {
+  padding: 9px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #e3eaf2;
+}
+.ipam-inventory th {
+  background: #eef4fa;
+  white-space: nowrap;
+}
+.ipam-inventory .ipam-note {
+  color: #53677d;
+  font-size: 13px;
+  line-height: 1.5;
+}

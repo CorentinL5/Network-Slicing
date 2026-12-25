@@ -1,0 +1,16 @@
+**
+!Studio/
+!Studio/**
+!Platform/
+!Platform/package.json
+!Platform/package-lock.json
+!Platform/src/
+!Platform/src/**
+!Deployment/
+!Deployment/Caddyfile
+!Deployment/platform-entry.mjs
+**/node_modules
+**/dist
+**/.env*
+**/secrets
+**/*.log

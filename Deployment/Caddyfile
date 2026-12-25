@@ -1,0 +1,42 @@
+{
+  admin off
+}
+{$STUDIO_HOST} {
+  encode zstd gzip
+  header {
+    X-Content-Type-Options nosniff
+    Referrer-Policy no-referrer
+    X-Frame-Options DENY
+    Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Strict-Transport-Security "max-age=31536000"
+    Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://{$AUTH_HOST} https://services.nvd.nist.gov; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+  }
+  handle /api {
+    redir /api/ 308
+  }
+  handle_path /api/* {
+    reverse_proxy platform:3000
+  }
+  handle {
+    root * /srv
+    try_files {path} /index.html
+    file_server
+  }
+}
+{$AUTH_HOST} {
+  header Strict-Transport-Security "max-age=31536000"
+  @adminAllowed {
+    path /admin /admin/*
+    remote_ip {$ADMIN_CIDR}
+  }
+  @admin path /admin /admin/*
+  handle @adminAllowed {
+    reverse_proxy keycloak:8080
+  }
+  handle @admin {
+    respond "Forbidden" 403
+  }
+  handle {
+    reverse_proxy keycloak:8080
+  }
+}

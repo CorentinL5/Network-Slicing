@@ -154,3 +154,31 @@ test("saved address plans reject overlapping and malformed subnets", () => {
     readTopology({ ...original, plan: [{ ...entry, first: "10.0.0.0" }] }),
   );
 });
+
+test("project boundaries strip unknown fields at every level", () => {
+  const original = topology();
+  const device = original.nodes[0].data;
+  device.loginSecret = "sensitive-device-value";
+  Object.assign(device.ports[0], { sshPassword: "sensitive-port-value" });
+  Object.assign(device.routes![0], { arbitraryCredential: "sensitive-route-value" });
+  const project = createProjectStore(original).projects[0];
+  const exported = exportProject(project);
+  assert.doesNotMatch(exported, /sensitive-/);
+  const imported = importProject(JSON.stringify({
+    version: 3,
+    project: { id: "p", name: "Test", topology: original, password: "sensitive-project-value" },
+  }));
+  assert.doesNotMatch(JSON.stringify(imported), /sensitive-/);
+  assert.deepEqual(imported.topology.nodes[0].data.routes, [
+    { network: "192.168.0.0", prefix: 24, nextHop: "10.0.0.2" },
+  ]);
+});
+
+test("project import rejects oversized, deeply nested and prototype-bearing JSON", () => {
+  assert.throws(() => importProject(" ".repeat(5 * 1024 * 1024 + 1)));
+  assert.throws(() => importProject('{"x":'.repeat(40) + "0" + "}".repeat(40)));
+  assert.throws(() => importProject('{"version":3,"project":{"__proto__":{}}}'));
+  const original = topology();
+  Object.assign(original.nodes[0].data, { hostname: "x".repeat(4097) });
+  assert.throws(() => readTopology(original));
+});

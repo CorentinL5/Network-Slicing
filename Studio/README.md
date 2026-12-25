@@ -57,6 +57,22 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations so
 
 ## Architecture
 
+### Socle professionnel V4
+
+- **IPAM** : inventaire IPv4 calculé à partir du projet, par site, avec adresses d’interfaces, sous-réseaux, pools DHCP, anomalies et export CSV. Les baux réels et réservations externes doivent être vérifiés sur le réseau.
+- **Sécurité > Vérifications** : import local de texte Cisco IOS/IOS XE et comparaison des paramètres explicites (nom, VLAN, mode, état administratif, IPv4). Les lignes hors périmètre et valeurs indéterminées sont signalées. Le texte brut reste temporaire et ne figure pas dans le rapport de comparaison.
+- **Équipement > Vérifier** : catalogue de capacités déclarées, distinction entre commande générée et procédure guidée, et compatibilité du profil. La qualification physique reste à effectuer par modèle et version.
+- **Simuler** : choix d’une coupure de liaison et comparaison avant/après, sans modification du projet. Les fonctionnalités non couvertes conduisent à un résultat indéterminé lorsque leur effet empêche la simulation.
+- **Import/export JSON** : champs autorisés explicitement, validation des structures, limites de taille et de profondeur. Les clés inconnues ne font plus partie du projet sauvegardé. Les formats précédents restent importables.
+- **Cisco** : les scripts modifient la configuration courante. L’enregistrement dans la configuration de démarrage est une étape manuelle après les vérifications.
+- **Cloud facultatif** : le bouton Cloud apparaît uniquement sur un déploiement HTTPS explicitement configuré avec `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID` et `VITE_API_BASE_URL=/api`. La connexion OIDC utilise le flux code avec PKCE. Les jetons restent en mémoire. L’import distant crée une copie locale et l’envoi ou la mise à jour nécessite une action explicite. Le serveur refuse les révisions périmées. Voir [Platform](../Platform/README.md).
+- **Dossier PDF** : document technique A4 généré localement à partir des sites, équipements, liaisons, adresses, anomalies et vérifications du projet. Les données réelles non collectées restent inconnues.
+- **Sécurité > Collecte locale** : lecture du rapport JSON du [collecteur Go](../Agent/README.md), avec statut de chaque commande et sorties SSH. Le rapport est temporaire, non signé et sans synchronisation automatique.
+
+### Feuille de route
+
+Le studio communautaire conserve son fonctionnement local. La plateforme Pro est destinée à des techniciens, administrateurs réseau et prestataires, avec comptes, synchronisation facultative, suivi des révisions, supervision, sauvegarde et déploiement contrôlé. Les services commerciaux seront hébergés sur un VPS distinct. L’offre Pro est prévue à 9,90 €/mois ou 99 €/an, à valider avec les premiers clients. Le prestataire envisagé est [Paddle](https://www.paddle.com/pricing), avec souscriptions et droits vérifiés côté serveur. Les paiements et accès aux équipements réels restent soumis à une qualification séparée.
+
 - `src/network/` : modèle, VLSM, validation, simulation, projets multisites, modèles de création, diagnostic, recherche CVE et archives.
 - `src/vendors/` : adaptateurs indépendants et profils matériels, générateurs Cisco/FortiGate/serveurs et autres constructeurs.
 - `src/components/` : assistants, formulaires, fenêtres de configuration, glossaire, gestion de sites et centre de sécurité.

@@ -1,0 +1,307 @@
+import {
+  InMemoryWebStorage,
+  UserManager,
+  WebStorageStateStore,
+} from "oidc-client-ts";
+import {
+  readTopology,
+  snapshotTopology,
+  type Project,
+  type Topology,
+} from "./projects.ts";
+
+type CloudSettings = {
+  authority: string;
+  clientId: string;
+  scope: string;
+  apiBase: string;
+};
+export type CloudSummary = {
+  id: string;
+  name: string;
+  revision: number;
+  updatedAt: string;
+};
+export type CloudProject = CloudSummary & { topology: Topology };
+export type CloudSession = {
+  signedIn: boolean;
+  callback: boolean;
+  error?: string;
+};
+
+function safeApiBase(value: string): string {
+  const base = value.replace(/\/+$/, "");
+  if (!/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(base)) {
+    throw new Error("Adresse de l’API invalide.");
+  }
+  return base;
+}
+
+export function cloudSettings(
+  authority: string | undefined,
+  clientId: string | undefined,
+  apiBase: string | undefined,
+  protocol: string,
+  scope?: string,
+): CloudSettings | null {
+  if (!authority || !clientId || protocol !== "https:") return null;
+  try {
+    const url = new URL(authority);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    )
+      return null;
+    return {
+      authority,
+      clientId,
+      scope: scope?.trim() || "openid profile",
+      apiBase: safeApiBase(apiBase || "/api"),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const settings = cloudSettings(
+  import.meta.env?.VITE_OIDC_AUTHORITY,
+  import.meta.env?.VITE_OIDC_CLIENT_ID,
+  import.meta.env?.VITE_API_BASE_URL,
+  typeof window === "undefined" ? "" : window.location.protocol,
+  import.meta.env?.VITE_OIDC_SCOPE,
+);
+export const cloudConfigured = settings !== null;
+
+let manager: UserManager | undefined;
+let sessionInitialization: Promise<CloudSession> | undefined;
+function getManager(): UserManager {
+  if (!settings || typeof window === "undefined")
+    throw new Error("Cloud indisponible.");
+  if (!manager) {
+    manager = new UserManager({
+      authority: settings.authority,
+      client_id: settings.clientId,
+      redirect_uri: window.location.origin + window.location.pathname,
+      response_type: "code",
+      scope: settings.scope,
+      disablePKCE: false,
+      automaticSilentRenew: false,
+      monitorSession: false,
+      // The short-lived PKCE transaction must survive the redirect. User tokens
+      // remain exclusively in this page's memory.
+      stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
+      userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
+    });
+  }
+  return manager;
+}
+
+/** Call once at application startup to process an OIDC redirect, if present. */
+export function initializeCloud(): Promise<CloudSession> {
+  if (!settings || typeof window === "undefined") {
+    return Promise.resolve({ signedIn: false, callback: false });
+  }
+  if (!sessionInitialization) {
+    sessionInitialization = (async () => {
+      const url = new URL(window.location.href);
+      const callback =
+        url.searchParams.has("state") &&
+        (url.searchParams.has("code") || url.searchParams.has("error"));
+      try {
+        const client = getManager();
+        const user = callback
+          ? await client.signinRedirectCallback()
+          : await client.getUser();
+        return { signedIn: !!user?.access_token && !user.expired, callback };
+      } catch {
+        return {
+          signedIn: false,
+          callback,
+          error: "La connexion au service cloud a échoué.",
+        };
+      } finally {
+        if (callback) {
+          for (const key of [
+            "code",
+            "state",
+            "session_state",
+            "iss",
+            "error",
+            "error_description",
+            "error_uri",
+          ]) {
+            url.searchParams.delete(key);
+          }
+          window.history.replaceState(
+            window.history.state,
+            "",
+            url.pathname + url.search + url.hash,
+          );
+        }
+      }
+    })();
+  }
+  return sessionInitialization;
+}
+
+export async function signInCloud(): Promise<void> {
+  await getManager().signinRedirect();
+}
+
+export async function signOutCloud(): Promise<void> {
+  await getManager().removeUser();
+  sessionInitialization = undefined;
+}
+
+async function accessToken(): Promise<string> {
+  const user = await getManager().getUser();
+  if (!user?.access_token || user.expired)
+    throw new Error("Reconnectez-vous au cloud.");
+  return user.access_token;
+}
+
+export class CloudConflictError extends Error {
+  constructor() {
+    super(
+      "La révision distante a changé. Actualisez la liste et vérifiez le projet avant de réessayer.",
+    );
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function readSummary(value: unknown): CloudSummary {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value.id,
+    ) ||
+    typeof value.name !== "string" ||
+    !value.name.trim() ||
+    value.name.length > 128 ||
+    !Number.isSafeInteger(value.revision) ||
+    Number(value.revision) < 1 ||
+    typeof value.updatedAt !== "string" ||
+    !Number.isFinite(Date.parse(value.updatedAt))
+  ) {
+    throw new Error("Réponse du cloud invalide.");
+  }
+  return {
+    id: value.id,
+    name: value.name,
+    revision: Number(value.revision),
+    updatedAt: value.updatedAt,
+  };
+}
+function readCloudProject(value: unknown): CloudProject {
+  const summary = readSummary(value);
+  if (!isRecord(value)) throw new Error("Réponse du cloud invalide.");
+  return { ...summary, topology: readTopology(value.topology) };
+}
+
+/** Requests are explicit, use bearer tokens only, and never follow redirects. */
+export function createCloudClient(
+  base: string,
+  token: () => Promise<string>,
+  fetcher: typeof fetch = fetch,
+) {
+  const api = safeApiBase(base);
+  async function request(
+    path: string,
+    method: "GET" | "POST" | "PUT",
+    body?: unknown,
+  ): Promise<unknown> {
+    const response = await fetcher(api + path, {
+      method,
+      headers: {
+        Authorization: `Bearer ${await token()}`,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+    });
+    if (response.status === 409) throw new CloudConflictError();
+    if (response.status === 401)
+      throw new Error("Session expirée. Reconnectez-vous au cloud.");
+    if (response.status === 429)
+      throw new Error(
+        "Limite de requêtes ou quota de stockage atteint. Réessayez plus tard ou exportez une copie locale.",
+      );
+    if (!response.ok)
+      throw new Error(`La requête cloud a échoué (HTTP ${response.status}).`);
+    return response.json();
+  }
+  function content(project: Project) {
+    return { name: project.name, topology: snapshotTopology(project.topology) };
+  }
+  function pathId(id: string) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        id,
+      )
+    ) {
+      throw new Error("Identifiant cloud invalide.");
+    }
+    return `/projects/${id}`;
+  }
+  return {
+    async list(): Promise<CloudSummary[]> {
+      const value = await request("/projects", "GET");
+      if (!Array.isArray(value) || value.length > 100)
+        throw new Error("Liste cloud invalide.");
+      return value.map(readSummary);
+    },
+    async get(id: string): Promise<CloudProject> {
+      const result = readCloudProject(await request(pathId(id), "GET"));
+      if (result.id.toLowerCase() !== id.toLowerCase())
+        throw new Error("Identifiant cloud incohérent.");
+      return result;
+    },
+    async create(project: Project): Promise<CloudProject> {
+      return readCloudProject(
+        await request("/projects", "POST", content(project)),
+      );
+    },
+    async update(
+      id: string,
+      revision: number,
+      project: Project,
+    ): Promise<CloudProject> {
+      if (!Number.isSafeInteger(revision) || revision < 1)
+        throw new Error("Révision invalide.");
+      const result = readCloudProject(
+        await request(pathId(id), "PUT", {
+          ...content(project),
+          expectedRevision: revision,
+        }),
+      );
+      if (
+        result.id.toLowerCase() !== id.toLowerCase() ||
+        result.revision !== revision + 1
+      ) {
+        throw new Error("Révision cloud incohérente.");
+      }
+      return result;
+    },
+  };
+}
+
+export function cloudClient() {
+  if (!settings) throw new Error("Cloud indisponible.");
+  return createCloudClient(settings.apiBase, accessToken);
+}
+
+export function localCopy(project: CloudProject, id: string): Project {
+  return {
+    id,
+    name: project.name,
+    topology: snapshotTopology(project.topology),
+  };
+}

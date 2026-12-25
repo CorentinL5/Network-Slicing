@@ -1,0 +1,5 @@
+**
+!Deployment/
+!Deployment/realm/
+!Deployment/realm/network-studio-realm.json
+!Deployment/keycloak-entry.sh

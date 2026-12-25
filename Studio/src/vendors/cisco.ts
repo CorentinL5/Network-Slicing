@@ -181,7 +181,7 @@ function generate(device: Device) {
     throw new Error("Nom d’équipement invalide.");
   const lines = ["enable", "configure terminal", `hostname ${device.hostname}`];
   const guidance = [
-    "Vérifiez le modèle et la version IOS XE puis sauvegardez la configuration existante. Exécutez les commandes en laboratoire via la console. Confirmez la copie de la configuration lorsque demandé. Vérifiez show running-config et show interfaces.",
+    "Vérifiez le modèle et la version IOS XE puis sauvegardez la configuration existante. Comparez les réglages actuels aux réglages souhaités. Exécutez les commandes en laboratoire via la console. Vérifiez show running-config, show interfaces et les accès de gestion. Enregistrez ensuite manuellement les changements validés avec copy running-config startup-config.",
   ];
   if (
     device.firewall ||
@@ -500,7 +500,7 @@ function generate(device: Device) {
       `ip nat inside source list NS_NAT interface ${outside} overload`,
     );
   }
-  lines.push("end", "copy running-config startup-config");
+  lines.push("end");
   return {
     filename: `${device.hostname}.txt`,
     text: lines.join("\n") + "\n",

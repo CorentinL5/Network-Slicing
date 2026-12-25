@@ -1,0 +1,141 @@
+name: network-studio-staging
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: Deployment/Dockerfile
+      target: web
+      args:
+        VITE_OIDC_AUTHORITY: https://${AUTH_HOST:?Set AUTH_HOST}/realms/network-studio
+        VITE_OIDC_CLIENT_ID: network-studio-web
+        VITE_API_BASE_URL: /api
+    environment:
+      STUDIO_HOST: ${STUDIO_HOST:?Set STUDIO_HOST}
+      AUTH_HOST: ${AUTH_HOST:?Set AUTH_HOST}
+      ADMIN_CIDR: ${ADMIN_CIDR:?Set ADMIN_CIDR}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge:
+        aliases:
+          - ${AUTH_HOST:?Set AUTH_HOST}
+    read_only: true
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  platform:
+    build:
+      context: ..
+      dockerfile: Deployment/Dockerfile
+      target: platform
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      OIDC_ISSUER: https://${AUTH_HOST:?Set AUTH_HOST}/realms/network-studio
+      OIDC_JWKS_URL: https://${AUTH_HOST:?Set AUTH_HOST}/realms/network-studio/protocol/openid-connect/certs
+      OIDC_AUDIENCE: network-studio-api
+    secrets:
+      - app_db_password
+    networks: [edge, appdb]
+    depends_on:
+      app-db:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  keycloak:
+    build:
+      context: ..
+      dockerfile: Deployment/Keycloak.Dockerfile
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://idp-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_HOSTNAME: https://${AUTH_HOST:?Set AUTH_HOST}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?Set KEYCLOAK_ADMIN_USERNAME}
+      STUDIO_ORIGIN: https://${STUDIO_HOST:?Set STUDIO_HOST}
+    secrets:
+      - idp_db_password
+      - idp_admin_password
+    networks: [edge, idpdb]
+    depends_on:
+      idp-db:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp, /opt/keycloak/data/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  app-db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: network_studio
+      POSTGRES_PASSWORD_FILE: /run/secrets/app_db_admin_password
+    secrets:
+      - app_db_admin_password
+      - app_db_password
+    volumes:
+      - app-db-data:/var/lib/postgresql/data
+      - ../Platform/sql/001_projects.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
+      - ./db/10-api-login.sh:/docker-entrypoint-initdb.d/10-api-login.sh:ro
+    networks: [appdb]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d network_studio"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  idp-db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: keycloak
+      POSTGRES_PASSWORD_FILE: /run/secrets/idp_db_admin_password
+    secrets:
+      - idp_db_admin_password
+      - idp_db_password
+    volumes:
+      - idp-db-data:/var/lib/postgresql/data
+      - ./db/10-keycloak-login.sh:/docker-entrypoint-initdb.d/10-keycloak-login.sh:ro
+    networks: [idpdb]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+networks:
+  edge:
+  appdb:
+    internal: true
+  idpdb:
+    internal: true
+volumes:
+  caddy-data:
+  caddy-config:
+  app-db-data:
+  idp-db-data:
+secrets:
+  app_db_admin_password:
+    file: ${APP_DB_ADMIN_PASSWORD_FILE:?Set APP_DB_ADMIN_PASSWORD_FILE}
+  app_db_password:
+    file: ${APP_DB_PASSWORD_FILE:?Set APP_DB_PASSWORD_FILE}
+  idp_db_password:
+    file: ${IDP_DB_PASSWORD_FILE:?Set IDP_DB_PASSWORD_FILE}
+  idp_db_admin_password:
+    file: ${IDP_DB_ADMIN_PASSWORD_FILE:?Set IDP_DB_ADMIN_PASSWORD_FILE}
+  idp_admin_password:
+    file: ${IDP_ADMIN_PASSWORD_FILE:?Set IDP_ADMIN_PASSWORD_FILE}

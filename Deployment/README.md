@@ -1,0 +1,57 @@
+# Network Studio staging on a VPS
+
+This template builds the Studio, Platform API and Keycloak. Caddy terminates HTTPS. Two PostgreSQL containers use separate volumes, networks and login roles. Only Caddy publishes ports. Billing is disabled. This is a staging template. The complete stack has not been started or tested in this workspace.
+
+## Requirements
+
+Use a Linux VPS with Docker Engine and Docker Compose v2. Point two public DNS names to the VPS. Allow inbound TCP ports 80 and 443. Allow outbound HTTPS and DNS. Use a supported Docker release and keep the host patched.
+
+Set `ADMIN_CIDR` to the public IP range of the administrator before deployment. Caddy restricts Keycloak's `/admin` routes to that range. The default loopback range denies public access. If another proxy sits in front of Caddy, review the client IP policy before you use this template.
+
+## Prepare
+
+Run these commands from `Deployment` on the VPS. They create local secret files. Keep the directory out of version control and backups without encryption.
+
+```sh
+cp .env.example .env
+mkdir -p secrets
+chmod 700 secrets
+umask 077
+for name in app-db-admin app-db idp-db-admin idp-db idp-admin; do
+  openssl rand -hex 32 > "secrets/$name"
+  chmod 444 "secrets/$name"
+done
+```
+
+Edit `.env` with the two real DNS names, the administrator CIDR and the bootstrap administrator username. Use distinct hostnames without schemes or paths. The files are readable inside containers by their non-root users. The host directory limits access to its owner. Compose file-backed secrets use bind mounts and do not reliably apply UID or mode overrides.
+
+Check the configuration without starting services.
+
+```sh
+docker compose --env-file .env config --quiet
+```
+
+## Start and verify
+
+After you approve the staging deployment, build and start it.
+
+```sh
+docker compose --env-file .env up -d --build
+docker compose --env-file .env ps
+```
+
+Check Caddy and service logs. Open the Studio HTTPS origin. Sign in through Keycloak and create a cloud project. Reload the page, sign in again and confirm that the project remains available. The browser keeps access tokens in memory, so a reload requires a new sign-in. Test with two users and confirm that each sees only their own projects. Create users through the restricted Keycloak administration console. Public registration is disabled.
+
+Verify the realm discovery document at `https://AUTH_HOST/realms/network-studio/.well-known/openid-configuration`. The issuer must equal `https://AUTH_HOST/realms/network-studio`. The public client is `network-studio-web` with authorization code flow and PKCE S256. Its audience mapper adds `network-studio-api` to access tokens. The API requires that exact audience and issuer and fetches signing keys from the realm's HTTPS certificate endpoint. Do not copy tokens into logs or online decoders.
+
+The Studio build uses `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID` and `VITE_API_BASE_URL=/api`. Caddy removes the `/api` prefix before forwarding to Platform. The realm permits redirects only under the configured Studio origin because the client uses the current page pathname for its callback. The browser and API use the same public issuer. The Docker network alias resolves the authentication hostname to Caddy inside the stack.
+
+## Operations
+
+Database initialization scripts run only on empty volumes. Keycloak imports the realm only when it does not already exist. Changes to secrets or the realm JSON do not update existing databases. Rotate database passwords in PostgreSQL and update the corresponding secret files together. Manage existing realm settings in Keycloak. Replace the bootstrap administrator with a named administrator and remove the bootstrap account after setup. Keep the bootstrap secret private.
+
+Back up both databases and Caddy's data volume. Test restoration on a separate system. Monitor certificate renewal, disk space and service health. Apply security updates to the pinned images after testing new digests. Add edge rate limits, monitoring and an operational access policy before public use. The API database is tied to one issuer. A change of issuer requires an identity migration.
+
+The API starts with a restricted database login and checks row-level security. The Keycloak login can create objects only in its own database's public schema. No database or API port is published. The billing sandbox migration and provider credentials are intentionally absent.
+
+For local troubleshooting, inspect service logs with care. Do not share tokens, secret files or connection strings. To stop the stack without deleting data, use `docker compose --env-file .env down`. Do not add `-v` unless you intend to delete the persistent data.

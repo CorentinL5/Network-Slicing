@@ -1,0 +1,190 @@
+import Fastify, { type FastifyRequest } from "fastify";
+import rateLimit from "@fastify/rate-limit";
+import type { ProjectContent, ProjectRepository } from "./repository.ts";
+import type { VerifyToken } from "./auth.ts";
+import { createSchema, updateSchema } from "./schema.ts";
+import { validateTopology } from "./topology.ts";
+import { ProjectQuotaError, MAX_REVISIONS } from "./repository.ts";
+import {
+  BillingConflict,
+  type BillingTerm,
+  type SandboxBilling,
+} from "./billing.ts";
+
+type UpdateContent = ProjectContent & { expectedRevision: number };
+const idParams = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id"],
+  properties: {
+    id: {
+      type: "string",
+      pattern:
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    },
+  },
+};
+
+export function buildApp(dependencies: {
+  verifyToken: VerifyToken;
+  repository: ProjectRepository;
+  billing?: SandboxBilling;
+}) {
+  const app = Fastify({
+    bodyLimit: 1024 * 1024,
+    requestTimeout: 15_000,
+    connectionTimeout: 30_000,
+    ajv: {
+      customOptions: {
+        removeAdditional: false,
+        coerceTypes: false,
+        useDefaults: false,
+      },
+    },
+    logger: false,
+  });
+  const { repository, verifyToken } = dependencies;
+  const subjects = new WeakMap<FastifyRequest, string>();
+  void app.register(rateLimit, {
+    global: true,
+    hook: "preHandler",
+    max: 120,
+    timeWindow: "1 minute",
+    cache: 10_000,
+    keyGenerator: (request) => subjects.get(request) ?? request.ip,
+  });
+  app.addHook("onRequest", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const header = request.headers.authorization;
+    const match = header && /^Bearer ([A-Za-z0-9._~-]+)$/i.exec(header);
+    if (!match || match[1].length > 16384)
+      return reply.code(401).send({ error: "unauthorized" });
+    try {
+      const subject = await verifyToken(match[1]);
+      if (
+        !subject ||
+        subject.length > 255 ||
+        /[\u0000-\u001f\u007f]/.test(subject)
+      )
+        throw new Error();
+      subjects.set(request, subject);
+    } catch {
+      return reply.code(401).send({ error: "unauthorized" });
+    }
+  });
+  const subject = (request: FastifyRequest): string => {
+    const value = subjects.get(request);
+    if (!value) throw new Error("Missing authenticated subject");
+    return value;
+  };
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof BillingConflict)
+      return reply.code(409).send({ error: "existing_subscription" });
+    if (error instanceof ProjectQuotaError)
+      return reply.code(429).send({ error: "project_quota" });
+    const details = error as { validation?: unknown; statusCode?: number };
+    if (details.validation)
+      return reply.code(400).send({ error: "invalid_request" });
+    if (details.statusCode === 413)
+      return reply.code(413).send({ error: "body_too_large" });
+    if (details.statusCode && details.statusCode < 500)
+      return reply.code(details.statusCode).send({ error: "invalid_request" });
+    return reply.code(500).send({ error: "internal_error" });
+  });
+  app.after(() => {
+    app.get("/billing/status", async (request) => ({
+      enabled: Boolean(dependencies.billing),
+      environment: "sandbox",
+      state: dependencies.billing
+        ? await dependencies.billing.status(subject(request))
+        : "free",
+    }));
+    app.post<{ Body: { term: BillingTerm } }>(
+      "/billing/checkout",
+      {
+        config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
+        schema: {
+          body: {
+            type: "object",
+            additionalProperties: false,
+            required: ["term"],
+            properties: {
+              term: { type: "string", enum: ["monthly", "yearly"] },
+            },
+          },
+        },
+      },
+      async (request, reply) => {
+        if (!dependencies.billing)
+          return reply.code(503).send({ error: "billing_unavailable" });
+        const checkout = await dependencies.billing.checkout(
+          subject(request),
+          request.body.term,
+        );
+        return { environment: "sandbox", url: checkout.url };
+      },
+    );
+    app.get("/projects", async (request) => repository.list(subject(request)));
+    app.get<{ Params: { id: string } }>(
+      "/projects/:id",
+      { schema: { params: idParams } },
+      async (request, reply) => {
+        const result = await repository.get(
+          subject(request),
+          request.params.id,
+        );
+        return result ?? reply.code(404).send({ error: "not_found" });
+      },
+    );
+    app.post<{ Body: ProjectContent }>(
+      "/projects",
+      { schema: { body: createSchema } },
+      async (request, reply) => {
+        const name = request.body.name.trim();
+        if (!name) return reply.code(400).send({ error: "invalid_request" });
+        let topology: Record<string, unknown>;
+        try {
+          topology = validateTopology(request.body.topology);
+        } catch {
+          return reply.code(400).send({ error: "invalid_topology" });
+        }
+        const result = await repository.create(subject(request), {
+          name,
+          topology,
+        });
+        return reply.code(201).send(result);
+      },
+    );
+    app.put<{ Params: { id: string }; Body: UpdateContent }>(
+      "/projects/:id",
+      { schema: { params: idParams, body: updateSchema } },
+      async (request, reply) => {
+        const name = request.body.name.trim();
+        if (!name) return reply.code(400).send({ error: "invalid_request" });
+        let topology: Record<string, unknown>;
+        try {
+          topology = validateTopology(request.body.topology);
+        } catch {
+          return reply.code(400).send({ error: "invalid_topology" });
+        }
+        const owner = subject(request);
+        const result = await repository.update(
+          owner,
+          request.params.id,
+          request.body.expectedRevision,
+          { name, topology },
+        );
+        if (result) return result;
+        const current = await repository.get(owner, request.params.id);
+        if (!current) return reply.code(404).send({ error: "not_found" });
+        if (
+          current.revision >= MAX_REVISIONS &&
+          current.revision === request.body.expectedRevision
+        )
+          return reply.code(409).send({ error: "revision_limit" });
+        return reply.code(409).send({ error: "revision_conflict" });
+      },
+    );
+  });
+  return app;
+}

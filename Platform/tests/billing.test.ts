@@ -1,0 +1,151 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  SandboxBilling,
+  BillingConflict,
+  readSandboxBillingSettings,
+  type Checkout,
+} from "../src/billing.ts";
+import { buildApp } from "../src/app.ts";
+import type { ProjectRepository } from "../src/repository.ts";
+
+const prices = {
+  monthly: "monthly-catalog-price",
+  yearly: "annual-catalog-price",
+};
+
+function fixture() {
+  const bySubject = new Map<string, string>();
+  const checkouts = new Map<string, Checkout>();
+  const purchased: string[] = [];
+  const billing = new SandboxBilling(
+    {
+      get: async (subject) => bySubject.get(subject) ?? null,
+      withCheckout: async (subject, operation) => {
+        const checkout = await operation(bySubject.get(subject) ?? null);
+        bySubject.set(subject, checkout.id);
+        return checkout;
+      },
+    },
+    {
+      create: async (price) => {
+        purchased.push(price);
+        const id = `checkout-${purchased.length}`;
+        const checkout: Checkout = {
+          id,
+          url: `https://checkout.example/${id}`,
+          state: "pending",
+        };
+        checkouts.set(id, checkout);
+        return checkout;
+      },
+      inspect: async (id) => checkouts.get(id)!,
+    },
+    prices,
+  );
+  return { billing, checkouts, purchased };
+}
+
+test("sandbox uses the server catalog, reuses pending checkouts, and isolates accounts", async () => {
+  const { billing, checkouts, purchased } = fixture();
+  assert.equal(await billing.status("alice"), "free");
+  const pending = await billing.checkout("alice", "monthly");
+  assert.equal(await billing.status("alice"), "pending");
+  assert.equal(await billing.status("bob"), "free");
+  assert.equal((await billing.checkout("alice", "yearly")).id, pending.id);
+  assert.deepEqual(purchased, [prices.monthly]);
+  checkouts.set(pending.id, { ...pending, state: "pro" });
+  assert.equal(await billing.status("alice"), "pro");
+  await assert.rejects(billing.checkout("alice", "yearly"), BillingConflict);
+  assert.equal(await billing.status("bob"), "free");
+  assert.notEqual((await billing.checkout("bob", "yearly")).id, pending.id);
+});
+
+test("billing routes require authentication and reject client-selected prices", async (t) => {
+  const { billing } = fixture();
+  const repository = {} as ProjectRepository;
+  const app = buildApp({
+    repository,
+    billing,
+    verifyToken: async (token) => token,
+  });
+  t.after(() => app.close());
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/billing/checkout",
+        payload: { term: "monthly" },
+      })
+    ).statusCode,
+    401,
+  );
+  const headers = { authorization: "Bearer alice" };
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/billing/checkout",
+        headers,
+        payload: { term: "monthly", priceId: "arbitrary" },
+      })
+    ).statusCode,
+    400,
+  );
+  const response = await app.inject({
+    method: "POST",
+    url: "/billing/checkout",
+    headers,
+    payload: { term: "monthly" },
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().environment, "sandbox");
+  const other = await app.inject({
+    method: "GET",
+    url: "/billing/status",
+    headers: { authorization: "Bearer bob" },
+  });
+  assert.equal(other.json().state, "free");
+  assert.equal(other.headers["cache-control"], "no-store");
+  for (let index = 0; index < 4; index++) {
+    assert.equal(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/billing/checkout",
+          headers,
+          payload: { term: "monthly" },
+        })
+      ).statusCode,
+      200,
+    );
+  }
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/billing/checkout",
+        headers,
+        payload: { term: "monthly" },
+      })
+    ).statusCode,
+    429,
+  );
+});
+
+test("live billing is unavailable and sandbox requires a valid configuration", () => {
+  assert.equal(readSandboxBillingSettings({}), null);
+  assert.throws(
+    () => readSandboxBillingSettings({ BILLING_MODE: "production" }),
+    /sandbox/,
+  );
+  assert.throws(() => readSandboxBillingSettings({ BILLING_MODE: "sandbox" }));
+  const settings = readSandboxBillingSettings({
+    BILLING_MODE: "sandbox",
+    PADDLE_SANDBOX_API_KEY: "pdl_sdbx_apikey_dummy",
+    PADDLE_MONTHLY_PRICE_ID: "pri_" + "a".repeat(26),
+    PADDLE_YEARLY_PRICE_ID: "pri_" + "b".repeat(26),
+    PADDLE_CHECKOUT_ORIGIN: "https://checkout.example",
+  });
+  assert.equal(settings?.checkoutOrigin, "https://checkout.example");
+});

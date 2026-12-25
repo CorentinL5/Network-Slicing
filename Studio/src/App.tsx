@@ -40,6 +40,8 @@ import {
   MapPin,
   HardDrive,
   WandSparkles,
+  Cloud,
+  FileText,
 } from "lucide-react";
 import {
   createConfigurationArchive,
@@ -57,8 +59,14 @@ import {
   diagnose,
   listDhcpLeases,
   simulatePing,
+  simulateLinkFailure,
   type SimulationResult,
 } from "./network/simulation";
+import { IpamInventoryPanel } from "./IpamInventory";
+import { escapeCsvCell } from "./network/ipam";
+import { CloudProjects } from "./components/CloudProjects";
+import { ReportDialog } from "./components/ReportDialog";
+import { cloudConfigured, initializeCloud } from "./network/cloud";
 
 import {
   type Topology,
@@ -230,7 +238,9 @@ function download(filename: string, contents: string | Uint8Array) {
     {
       type: filename.endsWith(".zip")
         ? "application/zip"
-        : "text/plain;charset=utf-8",
+        : filename.endsWith(".pdf")
+          ? "application/pdf"
+          : "text/plain;charset=utf-8",
     },
   );
   const url = URL.createObjectURL(blob),
@@ -257,9 +267,21 @@ function App() {
     [storageError, setStorageError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const [wizard, setWizard] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const active =
     store.projects.find((p) => p.id === store.activeProjectId) ??
     store.projects[0];
+  useEffect(() => {
+    if (!cloudConfigured) return;
+    let active = true;
+    void initializeCloud().then((session) => {
+      if (active && session.callback) setCloudOpen(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     let failed = false;
     try {
@@ -375,6 +397,16 @@ function App() {
             <Download size={17} />
             <span>Exporter</span>
           </button>
+          {cloudConfigured && (
+            <button className="secondary" onClick={() => setCloudOpen(true)}>
+              <Cloud size={17} />
+              <span>Cloud</span>
+            </button>
+          )}
+          <button className="secondary" onClick={() => setReportOpen(true)}>
+            <FileText size={17} />
+            <span>Dossier PDF</span>
+          </button>
         </div>
       </header>
       {error && (
@@ -405,6 +437,20 @@ function App() {
             }}
           />
         </Modal>
+      )}
+      {cloudOpen && (
+        <CloudProjects
+          project={active}
+          close={() => setCloudOpen(false)}
+          onImport={(project) => {
+            ensureVendors(project);
+            setStore((current) => addProject(current, project));
+            setCloudOpen(false);
+          }}
+        />
+      )}
+      {reportOpen && (
+        <ReportDialog project={active} close={() => setReportOpen(false)} />
       )}
       <footer>
         <span>
@@ -446,7 +492,7 @@ function Workspace({
     [error, setError] = useState(""),
     [copied, setCopied] = useState(false);
   const [panel, setPanel] = useState<
-    "device" | "sites" | "security" | "guide" | null
+    "device" | "sites" | "security" | "guide" | "ipam" | null
   >(null);
   const [siteFilter, setSiteFilter] = useState("all");
   const [base, setBase] = useState("192.168.1.0"),
@@ -455,6 +501,8 @@ function Workspace({
     [plan, setPlan] = useState<PlannedSubnet[]>(project.topology.plan ?? []);
   const [source, setSource] = useState(""),
     [target, setTarget] = useState(""),
+    [failureEdge, setFailureEdge] = useState(""),
+    [baseline, setBaseline] = useState<SimulationResult | null>(null),
     [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const instance = useRef<ReactFlowInstance<NetworkNode, Edge> | null>(null);
   const selected = topology.nodes.find((n) => n.id === selectedId);
@@ -475,6 +523,8 @@ function Workspace({
     render(next);
     onSave(clean);
     setSimulation(null);
+    setBaseline(null);
+    setFailureEdge("");
   }
   function restore(direction: "undo" | "redo") {
     const updated =
@@ -489,6 +539,8 @@ function Workspace({
     setPanel(null);
     setPlan(updated.present.plan ?? []);
     setSimulation(null);
+    setBaseline(null);
+    setFailureEdge("");
   }
   function onNodesChange(changes: NodeChangeset<NetworkNode>) {
     const current = ref.current,
@@ -657,6 +709,8 @@ function Workspace({
     setDialog(which);
     setError("");
     setSimulation(null);
+    setBaseline(null);
+    setFailureEdge("");
   }
   function generate() {
     try {
@@ -988,6 +1042,16 @@ function Workspace({
               <Layers size={17} />
               <span>VLSM</span>
             </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                open(null);
+                setPanel("ipam");
+              }}
+            >
+              <Layers size={17} />
+              <span>IPAM</span>
+            </button>
             <button className="secondary" onClick={() => open("simulation")}>
               <Activity size={17} />
               <span>Simuler</span>
@@ -1078,6 +1142,15 @@ function Workspace({
       {panel === "sites" && (
         <Modal title="Gestion multisite" close={() => setPanel(null)} wide>
           <SiteManager topology={topology} change={save} />
+        </Modal>
+      )}
+      {panel === "ipam" && (
+        <Modal
+          title="IPAM — inventaire des adresses IPv4"
+          close={() => setPanel(null)}
+          wide
+        >
+          <IpamInventoryPanel topology={topology} />
         </Modal>
       )}
       {panel === "security" && (
@@ -1263,9 +1336,17 @@ function Workspace({
                             "plan-adressage.csv",
                             [
                               "Groupe,Hôtes,Réseau,Premier,Dernier,Broadcast",
-                              ...plan.map(
-                                (s) =>
-                                  `"${s.name.replace(/"/g, '""')}",${s.hosts},${s.network}/${s.prefix},${s.first},${s.last},${s.broadcast}`,
+                              ...plan.map((s) =>
+                                [
+                                  s.name,
+                                  s.hosts,
+                                  `${s.network}/${s.prefix}`,
+                                  s.first,
+                                  s.last,
+                                  s.broadcast,
+                                ]
+                                  .map(escapeCsvCell)
+                                  .join(","),
                               ),
                             ].join("\n"),
                           )
@@ -1288,7 +1369,11 @@ function Workspace({
                     Source
                     <select
                       value={source}
-                      onChange={(e) => setSource(e.target.value)}
+                      onChange={(e) => {
+                        setSource(e.target.value);
+                        setSimulation(null);
+                        setBaseline(null);
+                      }}
                     >
                       <option value="">Sélectionner</option>
                       {endpoints.map((n) => (
@@ -1302,7 +1387,11 @@ function Workspace({
                     Destination
                     <select
                       value={target}
-                      onChange={(e) => setTarget(e.target.value)}
+                      onChange={(e) => {
+                        setTarget(e.target.value);
+                        setSimulation(null);
+                        setBaseline(null);
+                      }}
                     >
                       <option value="">Sélectionner</option>
                       {endpoints.map((n) => (
@@ -1312,11 +1401,49 @@ function Workspace({
                       ))}
                     </select>
                   </label>
+                  <label>
+                    Scénario de panne
+                    <select
+                      value={failureEdge}
+                      onChange={(e) => {
+                        setFailureEdge(e.target.value);
+                        setSimulation(null);
+                        setBaseline(null);
+                      }}
+                    >
+                      <option value="">Réseau normal</option>
+                      {edges.map((edge) => (
+                        <option key={edge.id} value={edge.id}>
+                          {nodes.find((n) => n.id === edge.source)?.data
+                            .hostname ?? edge.source}{" "}
+                          ({edge.sourceHandle}) ↔{" "}
+                          {nodes.find((n) => n.id === edge.target)?.data
+                            .hostname ?? edge.target}{" "}
+                          ({edge.targetHandle})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <button
                     className="primary"
-                    onClick={() =>
-                      setSimulation(simulatePing(topology, source, target))
-                    }
+                    onClick={() => {
+                      if (
+                        failureEdge &&
+                        edges.some((edge) => edge.id === failureEdge)
+                      ) {
+                        const result = simulateLinkFailure(
+                          topology,
+                          source,
+                          target,
+                          failureEdge,
+                        );
+                        setBaseline(result.before);
+                        setSimulation(result.after);
+                      } else {
+                        setBaseline(null);
+                        setSimulation(simulatePing(topology, source, target));
+                      }
+                    }}
                   >
                     Tester le ping
                   </button>
@@ -1324,14 +1451,31 @@ function Workspace({
                 {simulation && (
                   <div
                     className={
-                      simulation.reachable ? "success-result" : "error"
+                      simulation.status === "unknown"
+                        ? "guide-note"
+                        : simulation.reachable
+                          ? "success-result"
+                          : "error"
                     }
                   >
                     <strong>
-                      {simulation.reachable
-                        ? "Connectivité possible"
-                        : "Échec du test"}
+                      {simulation.status === "unknown"
+                        ? "Résultat indéterminé"
+                        : simulation.reachable
+                          ? "Connectivité possible"
+                          : "Connectivité bloquée dans le modèle"}
                     </strong>
+                    {baseline && (
+                      <p>
+                        Avant la panne :{" "}
+                        {baseline.status === "unknown"
+                          ? "indéterminé"
+                          : baseline.reachable
+                            ? "connectivité possible"
+                            : "bloquée"}
+                        . Après retrait logique de la liaison :
+                      </p>
+                    )}
                     <p>{simulation.message}</p>
                     <p>
                       {simulation.path
@@ -1341,7 +1485,7 @@ function Workspace({
                         )
                         .join(" → ")}
                     </p>
-                    {simulation.reachable && (
+                    {simulation.reachable && !baseline && (
                       <button
                         className="secondary"
                         onClick={() => setDialog(null)}

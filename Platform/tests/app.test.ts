@@ -1,0 +1,292 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { buildApp } from "../src/app.ts";
+import { createOidcVerifier } from "../src/auth.ts";
+import { readSettings } from "../src/config.ts";
+import type {
+  ProjectContent,
+  ProjectRepository,
+  StoredProject,
+} from "../src/repository.ts";
+
+class MemoryProjects implements ProjectRepository {
+  private readonly data = new Map<string, Map<string, StoredProject>>();
+  async list(subject: string) {
+    return [...(this.data.get(subject)?.values() ?? [])].map(
+      ({ id, name, revision, updatedAt }) => ({
+        id,
+        name,
+        revision,
+        updatedAt,
+      }),
+    );
+  }
+  async get(subject: string, id: string) {
+    return this.data.get(subject)?.get(id) ?? null;
+  }
+  async create(subject: string, content: ProjectContent) {
+    const item = {
+      ...content,
+      id: randomUUID(),
+      revision: 1,
+      updatedAt: new Date().toISOString(),
+    };
+    if (!this.data.has(subject)) this.data.set(subject, new Map());
+    this.data.get(subject)!.set(item.id, item);
+    return item;
+  }
+  async update(
+    subject: string,
+    id: string,
+    revision: number,
+    content: ProjectContent,
+  ) {
+    const current = await this.get(subject, id);
+    if (!current || current.revision !== revision) return null;
+    const item = {
+      ...current,
+      ...content,
+      revision: revision + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.get(subject)!.set(id, item);
+    return item;
+  }
+}
+const topology = { nodes: [], edges: [] };
+const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+
+test("authenticated requests are isolated by subject and use optimistic revisions", async (t) => {
+  const app = buildApp({
+    repository: new MemoryProjects(),
+    verifyToken: async (token) => {
+      if (!["alice", "bob"].includes(token)) throw new Error("invalid");
+      return token;
+    },
+  });
+  t.after(() => app.close());
+  assert.equal(
+    (await app.inject({ method: "GET", url: "/projects" })).statusCode,
+    401,
+  );
+  assert.equal(
+    (
+      await app.inject({
+        method: "GET",
+        url: "/projects",
+        headers: auth("bad"),
+      })
+    ).statusCode,
+    401,
+  );
+  const created = await app.inject({
+    method: "POST",
+    url: "/projects",
+    headers: auth("alice"),
+    payload: { name: "Lab", topology },
+  });
+  assert.equal(created.statusCode, 201);
+  assert.equal(created.headers["cache-control"], "no-store");
+  const project = created.json() as StoredProject;
+  const url = `/projects/${project.id}`;
+  assert.deepEqual(
+    (
+      await app.inject({
+        method: "GET",
+        url: "/projects",
+        headers: auth("bob"),
+      })
+    ).json(),
+    [],
+  );
+  assert.equal(
+    (await app.inject({ method: "GET", url, headers: auth("bob") })).statusCode,
+    404,
+  );
+  const update = { name: "Updated", topology, expectedRevision: 1 };
+  assert.equal(
+    (
+      await app.inject({
+        method: "PUT",
+        url,
+        headers: auth("bob"),
+        payload: update,
+      })
+    ).statusCode,
+    404,
+  );
+  const saved = await app.inject({
+    method: "PUT",
+    url,
+    headers: auth("alice"),
+    payload: update,
+  });
+  assert.equal(saved.statusCode, 200);
+  assert.equal(saved.json().revision, 2);
+  assert.equal(
+    (
+      await app.inject({
+        method: "PUT",
+        url,
+        headers: auth("alice"),
+        payload: update,
+      })
+    ).statusCode,
+    409,
+  );
+});
+
+test("request bodies reject unknown fields, credentials and oversized payloads", async (t) => {
+  const app = buildApp({
+    repository: new MemoryProjects(),
+    verifyToken: async () => "alice",
+  });
+  t.after(() => app.close());
+  for (const payload of [
+    { name: "Lab", topology, owner: "bob" },
+    { name: "Lab", topology: { ...topology, password: "secret" } },
+    {
+      name: "Lab",
+      topology: {
+        nodes: [
+          {
+            id: "n",
+            type: "device",
+            position: { x: 0, y: 0 },
+            data: {
+              vendor: "cisco",
+              kind: "router",
+              hostname: "R1",
+              vlans: [],
+              ports: [],
+              apiKey: "secret",
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+    {
+      name: "Lab",
+      topology: {
+        nodes: [
+          {
+            id: "n",
+            type: "device",
+            position: { x: "0", y: 0 },
+            data: {
+              vendor: "cisco",
+              kind: "router",
+              hostname: "R1",
+              vlans: [],
+              ports: [],
+            },
+          },
+        ],
+        edges: [],
+      },
+    },
+    {
+      name: "Lab",
+      topology: {
+        nodes: [],
+        edges: [
+          {
+            id: "e",
+            source: "missing",
+            target: "other",
+            sourceHandle: "1",
+            targetHandle: "2",
+          },
+        ],
+      },
+    },
+  ]) {
+    assert.equal(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/projects",
+          headers: auth("alice"),
+          payload,
+        })
+      ).statusCode,
+      400,
+    );
+  }
+  const response = await app.inject({
+    method: "POST",
+    url: "/projects",
+    headers: { ...auth("alice"), "content-type": "application/json" },
+    payload: " ".repeat(1024 * 1024 + 1),
+  });
+  assert.equal(response.statusCode, 413);
+  assert.equal(
+    (
+      await app.inject({
+        method: "GET",
+        url: "/projects/not-a-uuid",
+        headers: auth("alice"),
+      })
+    ).statusCode,
+    400,
+  );
+});
+
+test("OIDC verification enforces signature, issuer, audience and expiration", async () => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(publicKey)), kid: "test", alg: "RS256" };
+  const verifier = createOidcVerifier(
+    {
+      issuer: "https://issuer.example/",
+      audience: "network-studio",
+      jwksUrl: "https://issuer.example/keys",
+    },
+    createLocalJWKSet({ keys: [jwk] }),
+  );
+  async function token(issuer: string, audience: string, expiration: number) {
+    return new SignJWT({})
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .setSubject("alice")
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setExpirationTime(expiration)
+      .sign(privateKey);
+  }
+  const now = Math.floor(Date.now() / 1000);
+  assert.equal(
+    await verifier(
+      await token("https://issuer.example/", "network-studio", now + 60),
+    ),
+    "alice",
+  );
+  await assert.rejects(
+    verifier(await token("https://other.example/", "network-studio", now + 60)),
+  );
+  await assert.rejects(
+    verifier(await token("https://issuer.example/", "other", now + 60)),
+  );
+  await assert.rejects(
+    verifier(
+      await token("https://issuer.example/", "network-studio", now - 60),
+    ),
+  );
+  await assert.rejects(verifier("invalid"));
+});
+
+test("startup settings require fixed HTTPS OIDC endpoints and a PostgreSQL URL", () => {
+  const env = {
+    DATABASE_URL: "postgresql://app:password@localhost/studio",
+    OIDC_ISSUER: "https://issuer.example/",
+    OIDC_AUDIENCE: "network-studio",
+    OIDC_JWKS_URL: "https://issuer.example/keys",
+  };
+  assert.equal(readSettings(env).port, 3000);
+  assert.throws(() =>
+    readSettings({ ...env, OIDC_ISSUER: "http://issuer.example/" }),
+  );
+  assert.throws(() => readSettings({ ...env, DATABASE_URL: "file:///tmp/db" }));
+  assert.throws(() => readSettings({ ...env, PORT: "0" }));
+});

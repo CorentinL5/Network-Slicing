@@ -5,6 +5,7 @@ import {
   diagnose,
   listDhcpLeases,
   simulatePing,
+  simulateLinkFailure,
 } from "../src/network/simulation.ts";
 import type { NetworkNode, Topology } from "../src/network/projects.ts";
 import type { DeviceKind } from "../src/network/model.ts";
@@ -61,6 +62,21 @@ test("802.1Q inter-VLAN ping succeeds and fails when the trunk blocks a VLAN", (
   assert.deepEqual(r.path, ["PC1", "SW1", "R1", "SW1", "PC2"]);
   topology.nodes[1].data.ports[0].allowedVlans = "10";
   assert.equal(simulatePing(topology, "PC1", "PC2").reachable, false);
+});
+test("link failure compares before and after without changing the saved topology", () => {
+  const topology = interVlan();
+  const result = simulateLinkFailure(
+    topology,
+    "PC1",
+    "PC2",
+    topology.edges[0].id,
+  );
+  assert.equal(result.before.status, "reachable");
+  assert.equal(result.after.status, "blocked");
+  assert.equal(topology.edges.length, 3);
+  assert.equal(simulatePing(topology, "PC1", "PC2").reachable, true);
+  topology.nodes[0].data.bgp = { asn: 65000, neighbors: [], networks: [] };
+  assert.equal(simulatePing(topology, "PC1", "PC2").status, "unknown");
 });
 test("DHCP assigns unused address and gateway over a VLAN trunk", () => {
   const topology = interVlan(),

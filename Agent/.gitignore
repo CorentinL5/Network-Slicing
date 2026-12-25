@@ -1,0 +1,4 @@
+*.exe
+*.test
+report*.json
+targets.local.json

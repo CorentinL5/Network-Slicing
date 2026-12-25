@@ -43,7 +43,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function text(value: unknown): value is string {
-  return typeof value === "string";
+  return typeof value === "string" && value.length <= 4096;
 }
 function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -56,19 +56,189 @@ function integer(value: unknown, min: number, max: number): value is number {
 function fail(): never {
   throw new Error("Projet JSON invalide ou version non prise en charge.");
 }
-function withoutSecrets(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutSecrets);
-  if (!record(value)) return value;
+type Shape = true | [Shape] | { [key: string]: Shape };
+
+// Only these fields can cross the project boundary. Credentials have no project field.
+const addressShape = { address: true, prefix: true } satisfies Shape;
+const deviceShape = {
+  vendor: true,
+  kind: true,
+  hostname: true,
+  model: true,
+  firmware: true,
+  cpe: true,
+  siteId: true,
+  management: { ...addressShape, gateway: true },
+  vlans: [{ id: true, name: true }],
+  ports: [
+    {
+      name: true,
+      mode: true,
+      vlan: true,
+      allowedVlans: true,
+      ...addressShape,
+      enabled: true,
+      gateway: true,
+      dhcp: true,
+      ipv6: true,
+      ospfArea: true,
+      natRole: true,
+      aclIn: true,
+      portfast: true,
+      zone: true,
+      dhcpRelay: true,
+      nativeVlan: true,
+      subinterfaces: [{ ...addressShape, vlan: true, enabled: true }],
+    },
+  ],
+  ssids: [
+    { name: true, vlan: true, security: true, guest: true, radius: true },
+  ],
+  services: {
+    os: true,
+    dhcp: true,
+    dns: {
+      zone: true,
+      forwarders: [true],
+      records: [{ name: true, address: true }],
+    },
+    ad: { domain: true, netbios: true },
+    radius: { group: true, clients: [{ name: true, address: true }] },
+    ntp: { servers: [true] },
+    snmp: { manager: true, username: true },
+    syslog: { destination: true },
+  },
+  firewall: {
+    objects: [{ name: true, ...addressShape }],
+    policies: [
+      {
+        name: true,
+        from: true,
+        to: true,
+        source: true,
+        destination: true,
+        services: [true],
+        action: true,
+        nat: true,
+      },
+    ],
+    vips: [
+      {
+        name: true,
+        externalIp: true,
+        mappedIp: true,
+        interface: true,
+        externalPort: true,
+        mappedPort: true,
+        protocol: true,
+      },
+    ],
+    vpn: [
+      {
+        name: true,
+        interface: true,
+        remoteGateway: true,
+        localNetwork: true,
+        localPrefix: true,
+        remoteNetwork: true,
+        remotePrefix: true,
+      },
+    ],
+    relays: [{ interface: true, server: true }],
+  },
+  bgp: {
+    asn: true,
+    neighbors: [{ address: true, asn: true }],
+    networks: [addressShape],
+  },
+  vrrp: [{ interface: true, group: true, virtualIp: true, priority: true }],
+  routes: [{ network: true, prefix: true, nextHop: true }],
+  dhcpPools: [
+    {
+      name: true,
+      ...addressShape,
+      gateway: true,
+      first: true,
+      last: true,
+      dns: true,
+    },
+  ],
+  ospf: { process: true, routerId: true },
+  acls: [
+    {
+      name: true,
+      rules: [
+        {
+          action: true,
+          protocol: true,
+          source: addressShape,
+          destination: addressShape,
+        },
+      ],
+    },
+  ],
+  nat: { network: true, prefix: true, outside: true },
+  stp: true,
+  bundles: [{ id: true, ports: [true] }],
+} satisfies Shape;
+
+function projectFields(value: unknown, shape: Shape): unknown {
+  if (shape === true)
+    return typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+      ? value
+      : undefined;
+  if (Array.isArray(shape))
+    return Array.isArray(value)
+      ? value.map((item) => projectFields(item, shape[0]))
+      : undefined;
+  if (!record(value)) return undefined;
   return Object.fromEntries(
-    Object.entries(value)
-      .filter(
-        ([key]) =>
-          !/^(?:password|passwd|secret|sharedSecret|preSharedKey|psk|community|token|credential|apiKey|privateKey)$/i.test(
-            key,
-          ),
-      )
-      .map(([key, item]) => [key, withoutSecrets(item)]),
+    Object.entries(shape)
+      .filter(([key]) => Object.hasOwn(value, key))
+      .map(([key, field]) => [key, projectFields(value[key], field)]),
   );
+}
+
+export const MAX_PROJECT_BYTES = 5 * 1024 * 1024;
+function parseProjectJson(source: string): unknown {
+  if (
+    source.length > MAX_PROJECT_BYTES ||
+    new TextEncoder().encode(source).byteLength > MAX_PROJECT_BYTES
+  )
+    fail();
+  let value: unknown;
+  try {
+    value = JSON.parse(source);
+  } catch {
+    return fail();
+  }
+  checkBounds(value);
+  return value;
+}
+function checkBounds(value: unknown): void {
+  const pending: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  let count = 0;
+  while (pending.length) {
+    const item = pending.pop()!;
+    if (++count > 100000 || item.depth > 32) fail();
+    if (typeof item.value === "string" && !text(item.value)) fail();
+    if (Array.isArray(item.value)) {
+      if (item.value.length > 10000) fail();
+      for (const child of item.value)
+        pending.push({ value: child, depth: item.depth + 1 });
+    } else if (record(item.value)) {
+      for (const [key, child] of Object.entries(item.value)) {
+        if (
+          key.length > 128 ||
+          ["__proto__", "prototype", "constructor"].includes(key)
+        )
+          fail();
+        pending.push({ value: child, depth: item.depth + 1 });
+      }
+    }
+  }
 }
 
 const kinds: DeviceKind[] = [
@@ -336,6 +506,8 @@ function readDevice(value: unknown): Device {
     !text(value.hostname) ||
     !Array.isArray(value.vlans) ||
     !Array.isArray(value.ports) ||
+    value.vlans.length > 4094 ||
+    value.ports.length > 256 ||
     !validDeviceSettings(value)
   )
     fail();
@@ -373,22 +545,27 @@ function readDevice(value: unknown): Device {
     new Set(vlans.map((vlan) => vlan.id)).size !== vlans.length
   )
     fail();
-  // Preserve vendor-specific and optional network settings across exports.
-  return withoutSecrets({
-    ...value,
-    vendor: value.vendor,
-    kind: value.kind as DeviceKind,
-    hostname: value.hostname,
-    vlans,
-    ports,
-  }) as Device;
+  return projectFields(
+    {
+      ...value,
+      vendor: value.vendor,
+      kind: value.kind as DeviceKind,
+      hostname: value.hostname,
+      vlans,
+      ports,
+    },
+    deviceShape,
+  ) as Device;
 }
 
 export function readTopology(value: unknown): Topology {
+  checkBounds(value);
   if (
     !record(value) ||
     !Array.isArray(value.nodes) ||
-    !Array.isArray(value.edges)
+    !Array.isArray(value.edges) ||
+    value.nodes.length > 1500 ||
+    value.edges.length > 3000
   )
     fail();
   const nodes: NetworkNode[] = value.nodes.map((node: unknown) => {
@@ -488,7 +665,21 @@ export function readTopology(value: unknown): Topology {
   return {
     nodes,
     edges,
-    ...(value.plan ? { plan: value.plan as PlannedSubnet[] } : {}),
+    ...(value.plan
+      ? {
+          plan: projectFields(value.plan, [
+            {
+              name: true,
+              hosts: true,
+              network: true,
+              prefix: true,
+              first: true,
+              last: true,
+              broadcast: true,
+            },
+          ]) as PlannedSubnet[],
+        }
+      : {}),
     ...readSites(value, nodes),
   };
 }
@@ -538,21 +729,63 @@ function readSites(
     fail();
   const siteLinks = links as SiteLink[];
   if (new Set(siteLinks.map((l) => l.id)).size !== siteLinks.length) fail();
-  return { sites, siteLinks };
+  return {
+    sites: sites.map(({ id, name, network, prefix }) => ({
+      id,
+      name,
+      network,
+      prefix,
+    })),
+    siteLinks: siteLinks.map(({ id, source, target, transport }) => ({
+      id,
+      source,
+      target,
+      transport,
+    })),
+  };
 }
 
 /** Remove React Flow's transient selection and measurement state before saving. */
 export function snapshotTopology(topology: Topology): Topology {
   return {
-    ...(topology.plan ? { plan: topology.plan } : {}),
+    ...(topology.plan
+      ? {
+          plan: projectFields(topology.plan, [
+            {
+              name: true,
+              hosts: true,
+              network: true,
+              prefix: true,
+              first: true,
+              last: true,
+              broadcast: true,
+            },
+          ]) as PlannedSubnet[],
+        }
+      : {}),
     ...(topology.sites
-      ? { sites: topology.sites, siteLinks: topology.siteLinks ?? [] }
+      ? {
+          sites: topology.sites.map(({ id, name, network, prefix }) => ({
+            id,
+            name,
+            network,
+            prefix,
+          })),
+          siteLinks: (topology.siteLinks ?? []).map(
+            ({ id, source, target, transport }) => ({
+              id,
+              source,
+              target,
+              transport,
+            }),
+          ),
+        }
       : {}),
     nodes: topology.nodes.map(({ id, type, position, data }) => ({
       id,
       type,
       position: { ...position },
-      data: withoutSecrets(data) as Device,
+      data: projectFields(data, deviceShape) as Device,
     })),
     edges: topology.edges.map(
       ({ id, source, target, sourceHandle, targetHandle }) => ({
@@ -585,7 +818,7 @@ export function loadProjectStore(
 ): ProjectStore {
   if (storageText) {
     try {
-      const value: unknown = JSON.parse(storageText);
+      const value: unknown = parseProjectJson(storageText);
       if (
         !record(value) ||
         (value.version !== 2 && value.version !== 3) ||
@@ -622,7 +855,7 @@ export function loadProjectStore(
   }
   if (legacyText) {
     try {
-      return createProjectStore(readTopology(JSON.parse(legacyText)));
+      return createProjectStore(readTopology(parseProjectJson(legacyText)));
     } catch {
       /* Use the example if the legacy data is invalid. */
     }
@@ -632,9 +865,11 @@ export function loadProjectStore(
 
 export function serializeProjectStore(store: ProjectStore): string {
   return JSON.stringify({
-    ...store,
+    version: 3,
+    activeProjectId: store.activeProjectId,
     projects: store.projects.map((project) => ({
-      ...project,
+      id: project.id,
+      name: project.name,
       topology: snapshotTopology(project.topology),
     })),
   });
@@ -644,7 +879,11 @@ export function exportProject(project: Project): string {
   return JSON.stringify(
     {
       version: 3,
-      project: { ...project, topology: snapshotTopology(project.topology) },
+      project: {
+        id: project.id,
+        name: project.name,
+        topology: snapshotTopology(project.topology),
+      },
     },
     null,
     2,
@@ -654,7 +893,7 @@ export function exportProject(project: Project): string {
 export function importProject(source: string): Project {
   let value: unknown;
   try {
-    value = JSON.parse(source);
+    value = parseProjectJson(source);
   } catch {
     return fail();
   }

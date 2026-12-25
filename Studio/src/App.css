@@ -1403,3 +1403,55 @@ th {
 .mode-advanced .inspector-content section p {
   display: none;
 }
+.compatibility-summary {
+  border: 1px solid #d5e0eb;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 16px;
+}
+.review-status {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.review-status.match {
+  background: #e8f5ed;
+  color: #17613c;
+}
+.review-status.different {
+  background: #fce8e7;
+  color: #a12c26;
+}
+.review-status.unknown {
+  background: #fdf2d9;
+  color: #805400;
+}
+.cloud-project-list {
+  display: grid;
+  gap: 8px;
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+.cloud-project-list article {
+  border: 1px solid #d5e0eb;
+  padding: 12px;
+  border-radius: 8px;
+}
+.agent-command {
+  margin: 8px 0;
+  border: 1px solid #d5e0eb;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.agent-command summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.report-download {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  text-decoration: none;
+}

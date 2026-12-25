@@ -5,6 +5,36 @@ import type { PlannedSubnet, Site } from "../network/projects";
 import { DeviceSettings } from "./DeviceSettings";
 import { TechnologyGuide } from "./TechnologyGuide";
 import { verificationCommands } from "../network/verification";
+import {
+  assessDeviceCompatibility,
+  type Capability,
+} from "../vendors/capabilities";
+import { vendors } from "../vendors";
+const capabilityLabels: Record<Capability, string> = {
+  ipv4: "Adressage IPv4",
+  vlan: "VLAN",
+  trunk: "Liaisons trunk",
+  interVlan: "Routage inter-VLAN",
+  staticRoutes: "Routes statiques",
+  dhcp: "DHCP",
+  ospf: "OSPF",
+  acl: "ACL",
+  nat: "NAT",
+  stp: "STP",
+  lag: "Agrégation de liens",
+  ipv6: "IPv6",
+  bgp: "BGP",
+  vrrp: "VRRP",
+  wifi: "Wi-Fi",
+  firewall: "Pare-feu",
+  vpn: "VPN",
+  dns: "DNS",
+  ad: "Active Directory",
+  radius: "RADIUS",
+  ntp: "NTP",
+  snmp: "SNMP",
+  syslog: "Syslog",
+};
 export function DeviceEditor({
   device,
   sites,
@@ -24,6 +54,7 @@ export function DeviceEditor({
 }) {
   const [tab, setTab] = useState<"settings" | "guide" | "verify">("settings"),
     [mode, setMode] = useState<"guided" | "advanced">("guided");
+  const compatibility = assessDeviceCompatibility(device, vendors);
   return (
     <div className={`device-editor mode-${mode}`}>
       <div className="tab-bar">
@@ -111,6 +142,50 @@ export function DeviceEditor({
       {tab === "guide" && <TechnologyGuide device={device} />}
       {tab === "verify" && (
         <>
+          <div className="compatibility-summary">
+            <strong>Compatibilité du profil</strong>
+            <p>
+              {
+                {
+                  declared: "Modèle déclaré",
+                  generic: "Profil générique",
+                  unknown: "Modèle non identifié",
+                  unsupported: "Profil hors périmètre",
+                }[compatibility.status]
+              }{" "}
+              · Qualification matérielle non établie.
+            </p>
+            {compatibility.messages.map((message) => (
+              <p key={message}>{message}</p>
+            ))}
+            {compatibility.profile && <p>{compatibility.profile.note}</p>}
+            {compatibility.profile && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Fonction</th>
+                      <th>Couverture du générateur</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(compatibility.profile.features).map(
+                      ([feature, support]) => (
+                        <tr key={feature}>
+                          <td>{capabilityLabels[feature as Capability]}</td>
+                          <td>
+                            {support === "generated"
+                              ? "Générée"
+                              : "Guide manuel"}
+                          </td>
+                        </tr>
+                      ),
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
           <p>
             Après installation, vérifiez l’état de l’équipement avec ces
             commandes de lecture seule. La fenêtre Sécurité permet d’analyser
