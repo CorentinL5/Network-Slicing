@@ -1,0 +1,57 @@
+.device-editor .editor-toolbar {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #d5e0eb;
+}
+.device-editor .editor-toolbar label { min-width: 120px; }
+.device-editor .editor-actions, .device-editor .editor-sections {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.device-editor .editor-sections {
+  padding: 12px 0;
+  margin-bottom: 8px;
+  border-bottom: 1px solid #d5e0eb;
+}
+.device-editor .editor-actions button, .device-editor .editor-sections button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #d5e0eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #28415b;
+  padding: 8px 11px;
+  font-size: 13px;
+}
+.device-editor .editor-actions button.active, .device-editor .editor-sections button.active {
+  background: #e7f1ff;
+  color: #144f91;
+  border-color: #84addd;
+}
+.device-editor .inspector-content { padding-top: 12px; }
+.device-editor.mode-advanced .inspector-content section p { display: block; }
+.device-editor .danger.full { margin-top: 18px; }
+@media (max-width: 560px) {
+  .device-editor .editor-toolbar { align-items: stretch; }
+  .device-editor .editor-actions button, .device-editor .editor-sections button { padding: 8px; }
+}
+
+.device-editor .editor-fold { border: 1px solid #d5e0eb; border-radius: 8px; padding: 10px 12px; margin: 12px 0; }
+.device-editor .editor-fold summary { cursor: pointer; color: #28415b; font-weight: 600; }
+.device-editor .editor-fold[open] summary { margin-bottom: 12px; }
+.bulk-port-editor { display: grid; gap: 10px; }
+.bulk-port-editor p { margin: 0; font-size: 13px; }
+.bulk-port-editor ul { padding-left: 20px; font-size: 12px; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+.bulk-port-editor li { margin: 6px 0; }
+.bulk-port-editor button { min-height: 42px; padding: 8px 12px; border: 1px solid #b5c8dc; border-radius: 7px; background: #fff; color: #28415b; font-weight: 600; }
+.bulk-port-editor button:not(:disabled):hover { background: #e7f1ff; }
+.bulk-port-editor div > button { background: #2165ad; color: #fff; border-color: #2165ad; }
+.bulk-port-editor div > button:not(:disabled):hover { background: #194f87; }
+.bulk-port-editor [role="alert"] { color: #a63d30; }

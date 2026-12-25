@@ -1,9 +1,12 @@
 import { useLanguage } from "../i18n/Language";
 import { useState } from "react";
-import { BookOpen, Settings2, ClipboardCheck } from "lucide-react";
+import "./device-editor.css";
+import { BookOpen, Settings2, ClipboardCheck, Eye, Network, Server, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { Device } from "../network/model";
 import type { PlannedSubnet, Site } from "../network/projects";
-import { DeviceSettings } from "./DeviceSettings";
+import { DeviceSettings, type DeviceSection } from "./DeviceSettings";
+import { canBulkEditPorts } from "../network/bulkPorts";
+import { BulkPortEditor } from "./BulkPortEditor";
 import { TechnologyGuide } from "./TechnologyGuide";
 import { DeviceQuickPreview } from "./DeviceQuickPreview";
 import { PortLayoutControls } from "./PortLayoutControls";
@@ -21,6 +24,7 @@ export function DeviceEditor({
   siteId,
   plan,
   occupied,
+  connectedPorts,
   change,
   onResize,
   mediaProfiles,
@@ -32,6 +36,7 @@ export function DeviceEditor({
   siteId: string;
   plan: PlannedSubnet[];
   occupied: string[];
+  connectedPorts: string[];
   change: (patch: Partial<Device>) => void;
   onResize: (count: number, uplinks: number, type: "Gi" | "Te") => void;
   mediaProfiles: PortProfile[];
@@ -39,90 +44,75 @@ export function DeviceEditor({
   onRemove: () => void;
 }) {
   const { t, language } = useLanguage();
-  const [tab, setTab] = useState<"settings" | "guide" | "verify" | "preview">("settings"),
-    [mode, setMode] = useState<"guided" | "advanced">("guided");
+  const [tab, setTab] = useState<Exclude<DeviceSection, "all"> | "guide" | "verify" | "preview">("general");
+  const [mode, setMode] = useState<"guided" | "advanced">(() => {
+    try { return localStorage.getItem("network-studio-editor-mode") === "advanced" ? "advanced" : "guided"; }
+    catch { return "guided"; }
+  });
+  const updateMode = (next: "guided" | "advanced") => {
+    setMode(next);
+    if (tab !== "guide" && tab !== "verify" && tab !== "preview") setTab("general");
+    try { localStorage.setItem("network-studio-editor-mode", next); } catch { /* Storage may be disabled. */ }
+  };
   const compatibility = assessDeviceCompatibility(device, vendors);
+  const unmanaged = device.vendor === "generic-unmanaged";
+  const hasServices = !unmanaged && (device.vendor === "fortinet" || device.vendor === "cisco" && device.kind !== "pc" || device.kind === "server" || device.kind === "nas");
+  const hasAdvanced = device.vendor === "cisco" && (device.kind === "switch" || device.kind === "ap");
+  const label = (fr: string, en: string) => language === "en" ? en : fr;
+  const settingsTab = tab !== "guide" && tab !== "verify" && tab !== "preview";
+  const show = (section: Exclude<DeviceSection, "all">) => settingsTab && (mode === "advanced" || tab === section);
+  const sections = [
+    { id: "general" as const, label: label("Général", "General"), icon: Settings2 },
+    { id: "interfaces" as const, label: label("Ports et réseaux", "Ports and networks"), icon: Network },
+    ...(hasServices ? [{ id: "services" as const, label: label("Services et routage", "Services and routing"), icon: Server }] : []),
+    ...(hasAdvanced ? [{ id: "advanced" as const, label: label("Commutation avancée", "Advanced switching"), icon: SlidersHorizontal }] : []),
+  ];
   return (
     <div className={`device-editor mode-${mode}`}>
-      <div className="tab-bar">
-        <button
-          className={tab === "settings" ? "active" : ""}
-          onClick={() => setTab("settings")}
-        >
-          <Settings2 size={16} />{t("Configuration")}</button>
-        <button
-          className={tab === "guide" ? "active" : ""}
-          onClick={() => setTab("guide")}
-        >
-          <BookOpen size={16} />{t("Comprendre")}</button>
-        <button
-          className={tab === "verify" ? "active" : ""}
-          onClick={() => setTab("verify")}
-        >
-          <ClipboardCheck size={16} />{t("Vérifier")}</button>
-        <button
-          className={tab === "preview" ? "active" : ""}
-          onClick={() => setTab("preview")}
-        >{language === "en" ? "Preview" : "Aperçu"}</button>
+      <div className="editor-toolbar">
+        <label>{label("Présentation", "View")}
+          <select value={mode} onChange={event => updateMode(event.target.value as "guided" | "advanced")}>
+            <option value="guided">{label("Guidée", "Guided")}</option>
+            <option value="advanced">{label("Compacte", "Compact")}</option>
+          </select>
+        </label>
+        <div className="editor-actions">
+          {!settingsTab && <button onClick={() => setTab("general")}><Settings2 size={16}/>{t("Configuration")}</button>}
+          <button className={tab === "guide" ? "active" : ""} onClick={() => setTab("guide")}><BookOpen size={16} />{t("Comprendre")}</button>
+          <button className={tab === "verify" ? "active" : ""} onClick={() => setTab("verify")}><ClipboardCheck size={16} />{t("Vérifier")}</button>
+          <button className={tab === "preview" ? "active" : ""} onClick={() => setTab("preview")}><Eye size={16} />{label("Aperçu", "Preview")}</button>
+        </div>
       </div>
+      {settingsTab && mode === "guided" && <nav className="editor-sections" aria-label={label("Sections de configuration", "Configuration sections")}>
+        {sections.map(({ id, label: title, icon: Icon }) => <button key={id} className={tab === id ? "active" : ""}
+          aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={16}/>{title}</button>)}
+      </nav>}
+      {show("general") && <>
+        <div className="settings-grid">
+          <label>{t("Site")}<select value={siteId} onChange={e => change({ siteId: e.target.value })}>
+            {sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+          </select></label>
+          <label>{t("Version / firmware")}<input value={device.firmware ?? ""}
+            onChange={e => change({ firmware: e.target.value, cpe: undefined })}
+            placeholder={t("Version exacte, ex. 17.9.4")} /></label>
+        </div>
+      </>}
+      {show("general") && <details className="editor-fold">
+        <summary>{label("Matériel et ports", "Hardware and ports")} · {device.ports.length}</summary>
+        <PortLayoutControls key={"layout-" + device.ports.map(port => port.name).join("|")} device={device}
+          onResize={onResize} mediaProfiles={mediaProfiles} onMedia={onMedia}/>
+      </details>}
+      {show("interfaces") && canBulkEditPorts(device) && <details className="editor-fold">
+        <summary>{label("Modifier plusieurs ports", "Edit multiple ports")}</summary>
+        <BulkPortEditor device={device} lang={language} connectedPorts={connectedPorts} onApply={ports => change({ ports })}/>
+      </details>}
+      {settingsTab && <DeviceSettings
+        key={"settings-" + device.ports.map(port => port.name).join("|")}
+        device={device} plan={plan} occupied={occupied} change={change}
+        section={mode === "advanced" ? "all" : tab}
+      />}
+      {show("general") && <button className="danger full" onClick={onRemove}><Trash2 size={16}/>{t("Supprimer l’équipement")}</button>}
       {tab === "preview" && <DeviceQuickPreview device={device} />}
-      {tab === "settings" && (
-        <>
-          <div className="tab-bar mode-bar">
-            <button
-              className={mode === "guided" ? "active" : ""}
-              onClick={() => setMode("guided")}
-            >{t("Mode guidé")}</button>
-            <button
-              className={mode === "advanced" ? "active" : ""}
-              onClick={() => setMode("advanced")}
-            >{t("Mode avancé")}</button>
-          </div>
-          <div className="guide-note">
-            <strong>{t("Commencez ici")}</strong>
-            <p>{t("Choisissez le site, renseignez la version du système, puis configurez les interfaces et services utiles. Vous pouvez consulter les explications à tout moment. Les modifications sont sauvegardées dans le projet.")}</p>
-          </div>
-          <div className="settings-grid">
-            <label>{t("Site")}<select
-                value={siteId}
-                onChange={(e) => change({ siteId: e.target.value })}
-              >
-                {sites.map((site) => (
-                  <option key={site.id} value={site.id}>
-                    {site.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>{t("Version / firmware")}<input
-                value={device.firmware ?? ""}
-                onChange={(e) =>
-                  change({ firmware: e.target.value, cpe: undefined })
-                }
-                placeholder={t("Version exacte, ex. 17.9.4")}
-              />
-            </label>
-          </div>
-          <PortLayoutControls key={"layout-" + device.ports.map(port => port.name).join("|")} device={device}
-            onResize={onResize} mediaProfiles={mediaProfiles} onMedia={onMedia}/>
-          {device.vendor === "generic-unmanaged" ? (
-            <div className="settings-grid">
-              <label>{language === "en" ? "Device name" : "Nom de l’équipement"}<input
-                value={device.hostname}
-                onChange={(e) => change({ hostname: e.target.value })}
-              /></label>
-              <button onClick={onRemove}>{language === "en" ? "Remove device" : "Supprimer l’équipement"}</button>
-            </div>
-          ) : <DeviceSettings
-            key={"settings-" + device.ports.map(port => port.name).join("|")}
-            device={device}
-            plan={plan}
-            occupied={occupied}
-            change={change}
-            onRemove={onRemove}
-          />}
-        </>
-      )}
       {tab === "guide" && <TechnologyGuide device={device} />}
       {tab === "verify" && (
         <>

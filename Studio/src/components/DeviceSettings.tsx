@@ -1,6 +1,6 @@
 import { useLanguage } from "../i18n/Language";
 import { useState } from "react";
-import { Plus, X, Trash2 } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import type { AccessList, Address, Device, Port } from "../network/model";
 import { ipv4ToNumber, numberToIpv4 } from "../network/model";
 import type { PlannedSubnet } from "../network/projects";
@@ -131,24 +131,26 @@ function AddressFields({
     </div>
   );
 }
+export type DeviceSection = "general" | "interfaces" | "services" | "advanced" | "all";
+
 export function DeviceSettings({
   device,
   plan,
   occupied,
   change,
-  onRemove,
+  section = "all",
 }: {
   device: Device;
   plan: PlannedSubnet[];
   occupied: string[];
   change: (patch: Partial<Device>) => void;
-  onRemove: () => void;
+  section?: DeviceSection;
 }) {
   const { t } = useLanguage();
   const [portIndex, setPortIndex] = useState(0);
   const [assignmentError, setAssignmentError] = useState("");
   const port = device.ports[portIndex];
-  const l2 = device.kind === "switch" || device.kind === "ap",
+  const l2 = device.vendor !== "generic-unmanaged" && (device.kind === "switch" || device.kind === "ap"),
     cisco = device.vendor === "cisco",
     router = cisco && device.kind === "router";
   const server = device.kind === "server" || device.kind === "nas";
@@ -192,6 +194,7 @@ export function DeviceSettings({
   }
   return (
     <div className="inspector-content">
+      {(section === "general" || section === "all") && <>
       <div className="selected-device">
         <div>
           <strong>{device.hostname}</strong>
@@ -204,6 +207,8 @@ export function DeviceSettings({
         value={device.hostname}
         change={(hostname) => change({ hostname })}
       />
+      </>}
+      {(section === "interfaces" || section === "all") && <>
       {l2 && (
         <section>
           <h3>{t("VLAN")}</h3>
@@ -390,7 +395,7 @@ export function DeviceSettings({
           />
         </section>
       )}
-      {port && (
+      {port && device.vendor !== "generic-unmanaged" && (
         <section>
           <h3>{t("Interfaces")}</h3>
           <p className="field-help">{t("Chaque port relie un équipement. Configurez son adresse ou son VLAN selon son rôle.")}</p>
@@ -667,6 +672,8 @@ export function DeviceSettings({
           )}
         </section>
       )}
+      </>}
+      {(section === "services" || section === "all") && <>
       {(routedServices || server) && (
         <section>
           <h3>{t("Services réseau")}</h3>
@@ -1044,7 +1051,8 @@ export function DeviceSettings({
       {forti && <FortiGateSettings device={device} change={change} />}
       {server && <ServerSettings device={device} change={change} />}
       {advanced && <NetworkServicesSettings device={device} change={change} />}
-      {cisco && l2 && (
+      </>}
+      {(section === "advanced" || section === "all") && cisco && l2 && (
         <section>
           <h3>{t("Commutation avancée")}</h3>
           <label>{t("Spanning Tree")}<select
@@ -1106,8 +1114,6 @@ export function DeviceSettings({
           </details>
         </section>
       )}
-      <button className="danger full" onClick={onRemove}>
-        <Trash2 size={16} />{t("Supprimer l’équipement")}</button>
     </div>
   );
 }

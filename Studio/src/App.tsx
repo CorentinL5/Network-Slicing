@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type DragEvent } from "react";
+import { useState, useRef, useEffect, useMemo, type DragEvent } from "react";
 import { version } from "../package.json";
 import {
   addEdge,
@@ -18,12 +18,9 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import {
-  Activity,
   Cable,
   Code2,
   Download,
-  FolderPlus,
-  Layers,
   Monitor,
   Network,
   Plus,
@@ -32,20 +29,13 @@ import {
   Shield,
   Wifi,
   X,
-  Upload,
   Undo2,
   Redo2,
   LayoutGrid,
   Search,
-  BookOpen,
   ShieldCheck,
-  MapPin,
   HardDrive,
-  WandSparkles,
-  Cloud,
-  FileText,
   Menu,
-  SlidersHorizontal,
 } from "lucide-react";
 import {
   prepareDeployment,
@@ -116,6 +106,8 @@ import { ConnectionPicker } from "./components/ConnectionPicker";
 import { InventoryExport } from "./components/InventoryExport";
 import { LearningLabs } from "./components/LearningLabs";
 import { QuickSwitch } from "./components/QuickSwitch";
+import { StageActions, CommandPalette, ProjectMenuActions } from "./components/WorkspaceActions";
+import { stages, isProjectAction, type Stage, type ActionId, type ProjectActionId, type Availability } from "./network/workspaceActions";
 
 const kinds = {
   switch: { name: "Switch L2", icon: Server, prefix: "SW" },
@@ -271,13 +263,24 @@ function ensureVendors(project: Project) {
   }
 }
 function App() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [store, setStore] = useState<ProjectStore>(initialStore),
     [error, setError] = useState(""),
     [storageError, setStorageError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const [mobile, setMobile] = useState(() => matchMedia("(max-width: 700px)").matches);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      if (document.querySelector("dialog[open], .overlay")) return;
+      event.preventDefault();
+      setSearchOpen(true);
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
   useEffect(() => {
     const query = matchMedia("(max-width: 700px)");
     const update = () => { setMobile(query.matches); setProjectMenuOpen(false); };
@@ -349,75 +352,35 @@ function App() {
       if (inputRef.current) inputRef.current.value = "";
     }
   }
+  const projectAvailability: Availability = { cloud: { hidden: !cloudConfigured } };
+  function runProjectAction(id: ProjectActionId) {
+    setProjectMenuOpen(false);
+    setSearchOpen(false);
+    switch (id) {
+      case "new": newProject(); break;
+      case "wizard": setWizard(true); break;
+      case "quick": setQuickOpen(true); break;
+      case "import": inputRef.current?.click(); break;
+      case "export": download(`${safeName(active.name)}.json`, exportProject(active)); break;
+      case "netbox": setNetboxOpen(true); break;
+      case "cloud": if (cloudConfigured) setCloudOpen(true); break;
+      case "report": setReportOpen(true); break;
+    }
+  }
   const projectControls = (
-    <div className="project-menu-actions" onClick={(event) => {
-      if ((event.target as Element).closest("button")) setProjectMenuOpen(false);
-    }}>
+    <div className="project-menu-actions">
       <LanguageSelector />
-      <label className="sr-only" htmlFor="projects">
-        {t("Projet actif")}
-      </label>
-      <select
-        id="projects"
-        value={active.id}
-        onChange={(e) => {
-          setStore((current) => ({
-            ...current,
-            activeProjectId: e.target.value,
-          }));
+      <label className="project-menu-switch" htmlFor="projects">{t("Projet actif")}
+        <select id="projects" value={active.id} onChange={(e) => {
+          setStore(current => ({ ...current, activeProjectId: e.target.value }));
           setError("");
           setProjectMenuOpen(false);
-        }}
-      >
-        {store.projects.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </select>
-      <button
-        className="secondary"
-        onClick={newProject}
-        title={t("Nouveau projet")}
-      >
-        <FolderPlus size={17} />
-        <span>{t("Nouveau")}</span>
-      </button>
-      <button className="primary" onClick={() => setQuickOpen(true)}><Code2 size={17}/><span>{t("Configuration rapide")}</span></button>
-      <button className="secondary" onClick={() => setWizard(true)}>
-        <WandSparkles size={17} />
-        <span>{t("Assistant")}</span>
-      </button>
-      <button
-        className="secondary"
-        onClick={() => inputRef.current?.click()}
-      >
-        <Upload size={17} />
-        <span>{t("Importer")}</span>
-      </button>
-
-      <button
-        className="secondary"
-        onClick={() =>
-          download(`${safeName(active.name)}.json`, exportProject(active))
-        }
-      >
-        <Download size={17} />
-        <span>{t("Exporter")}</span>
-      </button>
-      <button className="secondary" onClick={() => setNetboxOpen(true)}>
-        <Network size={17} /> <span>NetBox</span>
-      </button>
-      {cloudConfigured && (
-        <button className="secondary" onClick={() => setCloudOpen(true)}>
-          <Cloud size={17} />
-          <span>{t("Cloud")}</span>
-        </button>
-      )}
-      <button className="secondary" onClick={() => setReportOpen(true)}>
-        <FileText size={17} />
-        <span>{t("Dossier PDF")}</span>
-      </button>
+          setSearchOpen(false);
+        }}>
+          {store.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <ProjectMenuActions availability={projectAvailability} run={runProjectAction}/>
     </div>
   );
   return (
@@ -434,8 +397,10 @@ function App() {
           </div>
         </div>
         <div className="studio-header-actions">
-          {!mobile && <button className="primary" onClick={() => setQuickOpen(true)}><Code2 size={17}/>{t("Configuration rapide")}</button>}
-          {!mobile && <button className="secondary" onClick={() => setWizard(true)}><WandSparkles size={17} />{t("Assistant")}</button>}
+          {!mobile && <button className="primary" onClick={() => runProjectAction("quick")}><Code2 size={17}/>{t("Configuration rapide")}</button>}
+          <button className="secondary search-action-button" aria-label={language === "fr" ? "Rechercher une action" : "Find an action"} onClick={() => setSearchOpen(true)}>
+            <Search size={19}/>{!mobile && <><span>{language === "fr" ? "Recherche" : "Search"}</span><kbd>Ctrl K</kbd></>}
+          </button>
           <button className="secondary project-menu-button" aria-label={t("Menu du projet")} onClick={() => setProjectMenuOpen(true)}>
             <Menu size={21} />{!mobile && <span>{t("Projet")}</span>}
           </button>
@@ -461,6 +426,10 @@ function App() {
         project={active}
         mobile={mobile}
         saved={!storageError}
+        searchOpen={searchOpen}
+        closeSearch={() => setSearchOpen(false)}
+        onProjectAction={runProjectAction}
+        projectAvailability={projectAvailability}
         onSave={(topology) => updateProject(active.id, { topology })}
         onRename={(name) => updateProject(active.id, { name })}
         onCreateProject={(project) => setStore((current) => addProject(current, { ...project, topology: layoutTopology(project.topology, mobile ? "vertical" : "horizontal") }))}
@@ -535,6 +504,10 @@ function Workspace({
   onSave,
   onRename,
   onCreateProject,
+  searchOpen,
+  closeSearch,
+  onProjectAction,
+  projectAvailability,
 }: {
   project: Project;
   mobile: boolean;
@@ -542,9 +515,14 @@ function Workspace({
   onSave: (topology: Topology) => void;
   onRename: (name: string) => void;
   onCreateProject: (project: Project) => void;
+  searchOpen: boolean;
+  closeSearch: () => void;
+  onProjectAction: (id: ProjectActionId) => void;
+  projectAvailability: Availability;
 }) {
-  const { t } = useLanguage();
-  const [workspacePanel, setWorkspacePanel] = useState<"catalog" | "tools" | "connect" | null>(null);
+  const { t, language } = useLanguage();
+  const [workspacePanel, setWorkspacePanel] = useState<"catalog" | "connect" | null>(null);
+  const [stageOpen, setStageOpen] = useState<Stage | null>(null);
   const [topology, setTopology] = useState(project.topology),
     ref = useRef(project.topology),
     [history, setHistory] = useState(() =>
@@ -583,7 +561,6 @@ function Workspace({
     | "ipam"
     | "physical"
     | "monitor"
-    | "design-tools"
     | "diagrams"
     | "flow-policies"
     | "ipv6"
@@ -605,10 +582,11 @@ function Workspace({
     [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const instance = useRef<ReactFlowInstance<NetworkNode, Edge> | null>(null);
   const dockedCatalog = !mobile && workspacePanel === "catalog";
+  const dockedStage = !mobile && stageOpen !== null && !workspacePanel;
   useEffect(() => {
     const fit = window.setTimeout(() => void instance.current?.fitView(fitOptions), 100);
     return () => window.clearTimeout(fit);
-  }, [mobile, dockedCatalog]);
+  }, [mobile, dockedCatalog, dockedStage]);
   const selected = topology.nodes.find((n) => n.id === selectedId);
   const { nodes, edges } = topology;
   const sites = sitesOf(topology);
@@ -1126,40 +1104,32 @@ function Workspace({
       </button>
     </>
   );
-  const toolGroups = [
-    {
-      title: "Conception",
-      tools: [
-        { id: "sites", label: "Sites", icon: MapPin },
-        { id: "organize", label: "Organiser", icon: LayoutGrid },
-        { id: "plan", label: "Plan d’adressage (VLSM)", icon: Layers },
-        { id: "ipam", label: "Inventaire IP (IPAM)", icon: Layers },
-        { id: "physical", label: "Baies et câblage", icon: Server },
-        { id: "design-tools", label: "Outils de conception", icon: SlidersHorizontal },
-        { id: "inventory-export", label: "Inventaire et exports CSV", icon: Download },
-      ],
-    },
-    {
-      title: "Vérification",
-      tools: [
-        { id: "security", label: "Sécurité et CVE", icon: ShieldCheck, badge: auditCount },
-        { id: "simulation", label: "Simulation de connectivité", icon: Activity, badge: issues.length },
-        { id: "change", label: "Modifier l’existant", icon: FileText },
-        { id: "monitor", label: "Supervision réseau", icon: Activity },
-      ],
-    },
-    {
-      title: "Apprendre",
-      tools: [
-        { id: "guide", label: "Guide réseau", icon: BookOpen },
-        { id: "learning", label: "Exercices pratiques", icon: WandSparkles },
-      ],
-    },
-  ] as const;
-  type ToolId = typeof toolGroups[number]["tools"][number]["id"];
-  function openTool(id: ToolId) {
+  const availability: Availability = {
+    ...projectAvailability,
+    connect: { disabled: nodes.length < 2, reason: { fr: "Ajoutez deux équipements.", en: "Add two devices." } },
+    device: { disabled: !selected, reason: { fr: "Sélectionnez un équipement.", en: "Select a device." } },
+    organize: { disabled: nodes.length === 0, reason: { fr: "Ajoutez un équipement.", en: "Add a device." } },
+  };
+  const verifySummary = useMemo(() => {
+    if (stageOpen !== "verify") return undefined;
+    try {
+      const checks = prepareDeployment(topology).findings;
+      return { errors: checks.filter(item => item.severity === "error").length,
+        warnings: checks.filter(item => item.severity === "warning").length };
+    } catch { return undefined; }
+  }, [stageOpen, topology]);
+  function openTool(id: ActionId) {
+    if (availability[id]?.disabled || availability[id]?.hidden) return;
+    closeSearch();
+    setStageOpen(null);
     setWorkspacePanel(null);
-    if (id === "organize") {
+    if (isProjectAction(id)) {
+      onProjectAction(id);
+    } else if (id === "catalog" || id === "connect") {
+      setWorkspacePanel(id);
+    } else if (id === "prepare") {
+      reviewDeployment();
+    } else if (id === "organize") {
       save(layoutTopology(ref.current, mobile ? "vertical" : "horizontal"));
       setTimeout(() => void instance.current?.fitView(fitOptions), 50);
     } else if (id === "plan") {
@@ -1171,21 +1141,31 @@ function Workspace({
       showPanel(id);
     }
   }
+  const stageIcons = { design: LayoutGrid, verify: ShieldCheck, prepare: Code2 };
   const workspaceActions = (
-    <nav className={mobile ? "mobile-workspace-nav" : "workspace-rail"} aria-label={t("Actions du réseau")}>
-      <button className={dockedCatalog ? "rail-active" : ""} aria-expanded={workspacePanel === "catalog"} onClick={() => setWorkspacePanel(dockedCatalog ? null : "catalog")}>
-        <Plus size={22} /><span>{t("Ajouter")}</span>
-      </button>
-      <button onClick={() => setWorkspacePanel("connect")} disabled={nodes.length < 2}><Cable size={22} /><span>{t("Relier")}</span></button>
-      <button onClick={() => setWorkspacePanel("tools")}><SlidersHorizontal size={22} /><span>{t("Outils")}</span>{auditCount > 0 && <b className="mobile-nav-badge">{auditCount}</b>}</button>
-      <button className="workspace-prepare" onClick={reviewDeployment}><Code2 size={22} /><span>{t("Préparer")}</span></button>
+    <nav className={mobile ? "mobile-workspace-nav workflow-nav" : "workspace-rail"} aria-label={t("Actions du réseau")}>
+      {(["design", "verify", "prepare"] as const).map(stage => {
+        const Icon = stageIcons[stage];
+        const active = stageOpen === stage || (stage === "design" && dockedCatalog);
+        return <button key={stage} className={active ? "rail-active" : ""} aria-expanded={active} onClick={() => {
+          setWorkspacePanel(null);
+          setStageOpen(active ? null : stage);
+        }}>
+          <Icon size={22}/><span>{stages[stage][language]}</span>
+          {stage === "verify" && auditCount > 0 && <b className="mobile-nav-badge" title={language === "fr" ? "Alertes d’audit" : "Audit alerts"}>{auditCount}</b>}
+        </button>;
+      })}
     </nav>
   );
   return (
     <>
-      <div className={`workspace workspace-popup ${mobile ? "" : "desktop-workspace"} ${dockedCatalog ? "catalog-open" : ""}`}>
+      <div className={`workspace workspace-popup ${mobile ? "" : "desktop-workspace"} ${dockedCatalog ? "catalog-open" : ""} ${dockedStage ? "stage-open" : ""}`}>
         {!mobile && workspaceActions}
         {dockedCatalog && catalog}
+        {dockedStage && stageOpen && <aside className="stage-dock">
+          <div className="stage-dock-header"><h2>{stages[stageOpen][language]}</h2><button className="icon-button" aria-label={t("Fermer la fenêtre")} onClick={() => setStageOpen(null)}><X size={19}/></button></div>
+          <StageActions stage={stageOpen} availability={availability} run={openTool} summary={verifySummary}/>
+        </aside>}
 
         <main className="canvas">
           <div className="canvas-header">
@@ -1235,6 +1215,7 @@ function Workspace({
               connectionMode={ConnectionMode.Loose}
               onNodeClick={(_, node) => {
                 setSelectedId(node.id);
+                if (mobile) setStageOpen(null);
                 showPanel("device");
               }}
               onPaneClick={() => setSelectedId(null)}
@@ -1255,7 +1236,7 @@ function Workspace({
               <div className="canvas-empty">
                 <Network size={30} />
                 <p>{t("Ajoutez vos premiers équipements.")}</p>
-                <button className="primary" onClick={() => setWorkspacePanel("catalog")}><Plus size={17}/>{t("Ajouter un équipement")}</button>
+                <button className="primary" onClick={() => openTool("catalog")}><Plus size={17}/>{t("Ajouter un équipement")}</button>
               </div>
             )}
           </div>
@@ -1273,22 +1254,12 @@ function Workspace({
       {mobile && workspacePanel === "catalog" && (
         <Modal title={t("Ajouter un équipement")} close={() => setWorkspacePanel(null)}>{catalog}</Modal>
       )}
-      {workspacePanel === "tools" && (
-        <Modal title={t("Outils du réseau")} close={() => setWorkspacePanel(null)} wide>
-          <div className="workspace-tool-groups">
-            {toolGroups.map(group => <section key={group.title}>
-              <h3>{t(group.title)}</h3>
-              <div className="workspace-tool-grid">
-                {group.tools.map((tool) => (
-                  <button className="secondary" key={tool.id} onClick={() => openTool(tool.id)}>
-                    <tool.icon size={20}/><span>{t(tool.label)}</span>{"badge" in tool && tool.badge > 0 && <b className="issue-count">{tool.badge}</b>}
-                  </button>
-                ))}
-              </div>
-            </section>)}
-          </div>
+      {mobile && stageOpen && (
+        <Modal title={stages[stageOpen][language]} close={() => setStageOpen(null)}>
+          <StageActions stage={stageOpen} availability={availability} run={openTool} summary={verifySummary}/>
         </Modal>
       )}
+      {searchOpen && <CommandPalette availability={availability} run={openTool} close={closeSearch}/>}
       {workspacePanel === "connect" && (
         <Modal title={t("Relier deux équipements")} close={() => setWorkspacePanel(null)}>
           <ConnectionPicker nodes={nodes.filter(node => visible(node.id))} edges={edges} onConnect={(connection) => {
@@ -1309,6 +1280,10 @@ function Workspace({
             sites={sites}
             siteId={siteFor(topology, selected.data).id}
             plan={topology.plan ?? []}
+            connectedPorts={topology.edges.flatMap(edge => [
+              ...(edge.source === selected.id && edge.sourceHandle ? [edge.sourceHandle] : []),
+              ...(edge.target === selected.id && edge.targetHandle ? [edge.targetHandle] : []),
+            ])}
             occupied={nodes.flatMap((node) => [
               node.data.management?.address ?? "",
               ...node.data.ports.flatMap((port) => [
@@ -1365,23 +1340,6 @@ function Workspace({
             change={save}
             download={download}
           />
-        </Modal>
-      )}
-      {panel === "design-tools" && (
-        <Modal title={t("Outils de conception")} close={() => setPanel(null)} wide>
-          <div className="design-tools-grid">
-            {([
-              ["ipv6", "Planification IPv6", "Sous-réseaux, adressage et vérification locale"],
-              ["flow-policies", "Matrice des flux", "Règles de sécurité et création de flux guidée"],
-              ["diagrams", "Schémas réseau L1 / L2 / L3", "Prévisualisation et exports SVG, PNG et PDF"],
-              ["materials", "Nomenclature et budget", "Matériel, câblage, PoE et prix unitaires"],
-              ["lab", "Laboratoires et validation externe", "Exports Containerlab et Batfish"],
-            ] as const).map(([id, title, description]) => (
-              <button className="scenario-option" key={id} onClick={() => showPanel(id)}>
-                <strong>{t(title)}</strong><small>{t(description)}</small>
-              </button>
-            ))}
-          </div>
         </Modal>
       )}
       {panel === "diagrams" && (
