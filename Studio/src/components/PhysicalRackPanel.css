@@ -1,0 +1,88 @@
+.physical-panel {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  min-width: 0;
+}
+.physical-panel h2,
+.physical-panel h3,
+.physical-panel p {
+  margin: 0;
+}
+.physical-panel details {
+  border: 1px solid #d5e0eb;
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+}
+.physical-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.physical-panel form,
+.physical-panel label {
+  display: grid;
+  gap: 0.35rem;
+}
+.physical-panel form {
+  margin: 0.75rem 0;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  align-items: end;
+}
+.physical-panel input,
+.physical-panel select,
+.physical-panel button {
+  min-width: 0;
+  max-width: 100%;
+}
+.physical-panel button {
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid #cbd9e7;
+  color: #23364b;
+  background: #f0f5fa;
+  font-weight: 600;
+  cursor: pointer;
+}
+.physical-panel button[type="submit"] {
+  background: #2165ad;
+  color: white;
+  border-color: #2165ad;
+}
+.physical-panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.physical-panel fieldset label {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 0.5rem;
+}
+.physical-elevation {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  background: #17283b;
+  border-radius: 8px;
+  margin-top: 0.75rem;
+}
+.physical-elevation > div {
+  display: flex;
+  gap: 0.75rem;
+  border: 1px solid #3c5166;
+  background: #24384e;
+  color: #d5dfeb;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.8rem;
+}
+.physical-elevation span {
+  min-width: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+.physical-elevation .physical-occupied {
+  background: #1d4ed8;
+  color: white;
+}
+.physical-elevation .physical-overlap {
+  background: #b91c1c;
+  color: white;
+}

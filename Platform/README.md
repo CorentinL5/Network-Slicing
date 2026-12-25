@@ -28,6 +28,12 @@ tokens for this API.
 
 ## API
 
+### V5 monitoring beta
+
+Apply `sql/003_monitoring.sql` to existing installations using the migration owner. The optional monitoring listener serves `POST /metrics` on port 9443, with mandatory mutual TLS and an explicit certificate-fingerprint registry. Only normalized metrics are accepted. Each certificate is bound to an OIDC subject, a project UUID, an agent alias and a list of allowed target aliases. The normal authenticated API serves `GET /projects/:id/monitoring` and `GET /projects/:id/monitoring/:agentId`. The project owner can view the latest 12 snapshots. PostgreSQL retains at most 60 snapshots per active agent and prunes data older than seven days on new ingestion. Manual operational retention is required for retired agents. Each sample is capped at 256 KiB. See [Deployment](../Deployment/README.md).
+
+The monitored project must already exist. The staging registry is administrator-controlled and is not a paid entitlement. Production paid access, certificate lifecycle automation and webhook reconciliation remain to be qualified.
+
 Send `Authorization: Bearer <access-token>` with each request.
 
 | Method | Path            | Body                                                                                 |

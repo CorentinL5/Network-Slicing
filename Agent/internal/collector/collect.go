@@ -105,6 +105,26 @@ func signers(ctx context.Context, target Target) ([]ssh.AuthMethod, func(), erro
 // Collect connects only to the explicitly configured target. It never opens a
 // shell, requests a PTY, accepts commands from configuration, or writes device state.
 func Collect(ctx context.Context, target Target, knownHostsPath string) TargetResult {
+	return collect(ctx, target, knownHostsPath, commands(target.Vendor), outputLimit)
+}
+
+// CollectBackup uses a separate, fixed read-only command. Callers must encrypt
+// the returned content immediately and must never write it to a plaintext file.
+func CollectBackup(ctx context.Context, target Target, knownHostsPath string) TargetResult {
+	var command string
+	switch target.Vendor {
+	case "cisco-ios":
+		command = "show running-config"
+	case "fortios":
+		command = "show full-configuration"
+	}
+	if command == "" {
+		return TargetResult{Name: target.Name, Address: target.Address, Vendor: target.Vendor, Status: "invalid_target", Commands: []CommandResult{}}
+	}
+	return collect(ctx, target, knownHostsPath, []string{command}, 4*1024*1024)
+}
+
+func collect(ctx context.Context, target Target, knownHostsPath string, commandList []string, limit int) TargetResult {
 	result := TargetResult{Name: target.Name, Address: target.Address, Vendor: target.Vendor,
 		Status: "invalid_target", Commands: []CommandResult{}}
 	if ValidateTarget(target) != nil {
@@ -153,7 +173,7 @@ func Collect(ctx context.Context, target Target, knownHostsPath string) TargetRe
 	client := ssh.NewClient(clientConn, channels, requests)
 	defer client.Close()
 	result.Status = "ok"
-	for _, command := range commands(target.Vendor) {
+	for _, command := range commandList {
 		if ctx.Err() != nil {
 			result.Commands = append(result.Commands, CommandResult{Command: command, Status: "timeout"})
 			result.Status = "partial"
@@ -164,7 +184,7 @@ func Collect(ctx context.Context, target Target, knownHostsPath string) TargetRe
 			deadline = end
 		}
 		_ = conn.SetDeadline(deadline)
-		commandResult := runCommand(client, command)
+		commandResult := runCommand(client, command, limit)
 		if commandResult.Status != "ok" {
 			result.Status = "partial"
 		}
@@ -173,14 +193,14 @@ func Collect(ctx context.Context, target Target, knownHostsPath string) TargetRe
 	return result
 }
 
-func runCommand(client *ssh.Client, command string) CommandResult {
+func runCommand(client *ssh.Client, command string, limit int) CommandResult {
 	result := CommandResult{Command: command, Status: "command_failed"}
 	session, err := client.NewSession()
 	if err != nil {
 		return result
 	}
 	defer session.Close()
-	budget := &outputBudget{remaining: outputLimit}
+	budget := &outputBudget{remaining: limit}
 	stdout, stderr := &boundedWriter{budget: budget}, &boundedWriter{budget: budget}
 	session.Stdout, session.Stderr = stdout, stderr
 	err = session.Run(command)

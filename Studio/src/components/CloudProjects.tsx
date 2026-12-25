@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Modal } from "./Modal";
+import { CloudMonitorPanel } from "./MonitorPanel";
 import type { Project } from "../network/projects";
 import {
   cloudClient,
@@ -9,6 +10,7 @@ import {
   signInCloud,
   signOutCloud,
   type CloudSummary,
+  type CloudBillingStatus,
 } from "../network/cloud";
 
 export function CloudProjects({
@@ -24,6 +26,9 @@ export function CloudProjects({
   const [busy, setBusy] = useState(cloudConfigured);
   const [projects, setProjects] = useState<CloudSummary[]>([]);
   const [selectedId, setSelectedId] = useState("");
+  const [monitorId, setMonitorId] = useState("");
+  const [billing, setBilling] = useState<CloudBillingStatus | null>(null);
+  const [checkoutUrl, setCheckoutUrl] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -109,6 +114,8 @@ export function CloudProjects({
                   setProjects([]);
                   setSelectedId("");
                   setConfirmed(false);
+                  setBilling(null);
+                  setCheckoutUrl("");
                 })
               }
             >
@@ -137,6 +144,62 @@ export function CloudProjects({
               Envoyer comme nouveau projet
             </button>
           </div>
+          <section>
+            <h3>Abonnement Pro</h3>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  setCheckoutUrl("");
+                  setBilling(await cloudClient().billingStatus());
+                })
+              }
+            >
+              Vérifier mon abonnement de test
+            </button>
+            {billing && (
+              <div className="guide-note">
+                <p>
+                  {billing.enabled
+                    ? `Sandbox Paddle · ${{ free: "Aucun abonnement", pending: "Paiement en attente", pro: "Abonnement de test actif", restricted: "Abonnement de test restreint" }[billing.state]}`
+                    : "Facturation de test désactivée sur ce serveur."}
+                </p>
+                {billing.enabled &&
+                  ["free", "pending"].includes(billing.state) && (
+                    <div className="modal-actions">
+                      {(["monthly", "yearly"] as const).map((term) => (
+                        <button
+                          key={term}
+                          className="secondary"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () =>
+                              setCheckoutUrl(
+                                await cloudClient().sandboxCheckout(term),
+                              ),
+                            )
+                          }
+                        >
+                          {term === "monthly"
+                            ? "Mensuel (test)"
+                            : "Annuel (test)"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                {checkoutUrl && (
+                  <a
+                    href={checkoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Ouvrir le paiement de test
+                  </a>
+                )}
+              </div>
+            )}
+          </section>
           <h3>Projets distants</h3>
           {projects.length === 0 && <p>Aucun projet distant.</p>}
           <div className="cloud-project-list">
@@ -169,10 +232,20 @@ export function CloudProjects({
                   >
                     Choisir pour mise à jour
                   </button>
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => setMonitorId(item.id)}
+                  >
+                    Supervision
+                  </button>
                 </div>
               </article>
             ))}
           </div>
+          {monitorId && projects.some((item) => item.id === monitorId) && (
+            <CloudMonitorPanel key={monitorId} projectId={monitorId} />
+          )}
           {selected && (
             <section>
               <p>

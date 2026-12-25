@@ -23,6 +23,7 @@ import {
   reviewCiscoConfiguration,
 } from "../network/ciscoReview";
 import { AgentReportPanel } from "./AgentReportPanel";
+import { BackupPanel } from "./BackupPanel";
 function FindingList({ findings }: { findings: AuditFinding[] }) {
   return findings.length ? (
     <div className="findings-list">
@@ -58,13 +59,17 @@ function FindingList({ findings }: { findings: AuditFinding[] }) {
 export function SecurityCenter({
   topology,
   onUpdate,
+  change,
   download,
 }: {
   topology: Topology;
   onUpdate: (id: string, patch: Partial<Device>) => void;
+  change: (topology: Topology) => void;
   download: (name: string, content: string) => void;
 }) {
-  const [tab, setTab] = useState<"audit" | "cve" | "verify" | "agent">("audit"),
+  const [tab, setTab] = useState<
+      "audit" | "cve" | "verify" | "agent" | "backup"
+    >("audit"),
     [site, setSite] = useState("all"),
     [deviceId, setDeviceId] = useState(topology.nodes[0]?.id ?? ""),
     [query, setQuery] = useState(
@@ -215,8 +220,18 @@ export function SecurityCenter({
           <FileText size={17} />
           Collecte locale
         </button>
+        <button
+          className={tab === "backup" ? "active" : ""}
+          onClick={() => setTab("backup")}
+        >
+          <FileText size={17} />
+          Sauvegardes
+        </button>
       </div>
-      {tab === "agent" && <AgentReportPanel />}
+      {tab === "agent" && (
+        <AgentReportPanel topology={topology} change={change} />
+      )}
+      {tab === "backup" && <BackupPanel />}
       {tab === "audit" && (
         <>
           <div className="guide-note">
@@ -738,6 +753,41 @@ export function SecurityCenter({
               >
                 Exporter la comparaison JSON
               </button>
+              {node && (
+                <button
+                  className="secondary"
+                  onClick={() =>
+                    download(
+                      "plan-modification.md",
+                      [
+                        `# Plan de modification — ${node.data.hostname}`,
+                        "## Préparation",
+                        "- Confirmer le modèle et la version. Vérifier les accès de gestion et la console de récupération.",
+                        "- Collecter et vérifier une sauvegarde chiffrée avant toute modification.",
+                        "- Reproduire les écarts et la procédure de récupération en laboratoire.",
+                        "## Écarts observés",
+                        ...review.differences
+                          .filter((item) => item.status !== "match")
+                          .map(
+                            (item) =>
+                              `- ${item.resource} / ${item.setting} : ${item.observed ?? "indéterminé"} → ${item.desired} (${item.status === "unknown" ? "à vérifier" : "écart"})`,
+                          ),
+                        `- ${review.unsupportedLines} lignes hors périmètre. Revue manuelle nécessaire.`,
+                        "## Exécution contrôlée",
+                        "- Faire approuver les commandes exactes et le plan de récupération par l'opérateur. Appliquer par lots en laboratoire.",
+                        "## Contrôles après modification",
+                        ...verificationCommands(node.data).map(
+                          (command) => `- ${command}`,
+                        ),
+                        "- Comparer à nouveau l'état observé et vérifier les accès avant de sauvegarder.",
+                        "- En cas d'échec, arrêter les changements et suivre la procédure de récupération qualifiée du modèle.",
+                      ].join("\n"),
+                    )
+                  }
+                >
+                  Exporter le plan de modification
+                </button>
+              )}
             </section>
           )}
         </>

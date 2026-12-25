@@ -34,6 +34,67 @@ const prefix = integer(0, 32);
 const vlan = integer(1, 4094);
 const address = { address: string, prefix };
 const addressObject = object(address);
+const physical = object(
+  {
+    racks: array(
+      object({ id, name: string, sizeU: integer(6, 48), siteId: id }, [
+        "id",
+        "name",
+        "sizeU",
+      ]),
+      1500,
+    ),
+    placements: array(
+      object({
+        nodeId: id,
+        rackId: id,
+        bottomU: integer(1, 48),
+        heightU: integer(1, 48),
+      }),
+      1500,
+    ),
+    ports: array(
+      object(
+        {
+          nodeId: id,
+          port: string,
+          media: {
+            ...array(choice("copper", "fiber", "dac"), 3),
+            minItems: 1,
+            uniqueItems: true,
+          },
+          poeMaxWatts: { type: "number", minimum: 0, maximum: 100000 },
+          drawWatts: { type: "number", minimum: 0, maximum: 100000 },
+        },
+        ["nodeId", "port", "media"],
+      ),
+      10000,
+    ),
+    cables: array(
+      object({ edgeId: id, medium: choice("copper", "fiber", "dac") }),
+      3000,
+    ),
+    power: array(
+      object({
+        nodeId: id,
+        watts: { type: "number", minimum: 0, maximum: 100000 },
+      }),
+      1500,
+    ),
+    assets: array(
+      object({
+        id,
+        rackId: id,
+        name: string,
+        kind: choice("patch-panel", "ups", "shelf", "cable-management"),
+        bottomU: integer(1, 48),
+        heightU: integer(1, 48),
+      }),
+      1500,
+    ),
+  },
+  ["racks", "placements", "ports", "cables", "power"],
+);
 const port = object(
   {
     name: string,
@@ -238,6 +299,7 @@ export const topologySchema = object(
       }),
       3000,
     ),
+    physical,
   },
   ["nodes", "edges"],
 );

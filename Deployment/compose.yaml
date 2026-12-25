@@ -88,6 +88,7 @@ services:
     volumes:
       - app-db-data:/var/lib/postgresql/data
       - ../Platform/sql/001_projects.sql:/docker-entrypoint-initdb.d/00-schema.sql:ro
+      - ../Platform/sql/003_monitoring.sql:/docker-entrypoint-initdb.d/01-monitoring.sql:ro
       - ./db/10-api-login.sh:/docker-entrypoint-initdb.d/10-api-login.sh:ro
     networks: [appdb]
     healthcheck:

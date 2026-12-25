@@ -4,6 +4,8 @@ import {
   readAgentReport,
   type AgentReport,
 } from "../network/agentReport";
+import { discoverNeighbors, proposeLinks } from "../network/discovery";
+import type { Topology } from "../network/projects";
 
 const labels: Record<string, string> = {
   ok: "Collecte réussie",
@@ -32,7 +34,13 @@ function displayText(value: string) {
     .join("");
 }
 
-export function AgentReportPanel() {
+export function AgentReportPanel({
+  topology,
+  change,
+}: {
+  topology: Topology;
+  change: (topology: Topology) => void;
+}) {
   const [report, setReport] = useState<AgentReport | null>(null);
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState("");
@@ -44,6 +52,9 @@ export function AgentReportPanel() {
     [],
   );
   const target = report?.targets[selected];
+  const proposals = report
+    ? proposeLinks(topology, discoverNeighbors(report))
+    : [];
   return (
     <section>
       <div className="guide-note">
@@ -88,6 +99,65 @@ export function AgentReportPanel() {
       )}
       {report && (
         <>
+          {proposals.length > 0 && (
+            <section>
+              <h3>Liaisons détectées (LLDP / CDP)</h3>
+              <p className="muted">
+                Vérifiez les observations. Les liaisons proposées peuvent être
+                ajoutées une par une au projet.
+              </p>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Local</th>
+                      <th>Voisin</th>
+                      <th>État</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {proposals.map((proposal, index) => (
+                      <tr key={index}>
+                        <td>
+                          {proposal.observation.localDevice} ·{" "}
+                          {proposal.observation.localPort}
+                        </td>
+                        <td>
+                          {proposal.observation.remoteDevice} ·{" "}
+                          {proposal.observation.remotePort}
+                        </td>
+                        <td>
+                          {proposal.reason} ({proposal.evidence} observation(s))
+                        </td>
+                        <td>
+                          {proposal.status === "proposed" && proposal.edge && (
+                            <button
+                              className="secondary"
+                              onClick={() =>
+                                change({
+                                  ...topology,
+                                  edges: [
+                                    ...topology.edges,
+                                    {
+                                      ...proposal.edge!,
+                                      id: crypto.randomUUID(),
+                                    },
+                                  ],
+                                })
+                              }
+                            >
+                              Ajouter la liaison
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
           <p className="muted">
             Collecte déclarée le{" "}
             {new Date(report.collectedAt).toLocaleString("fr-FR")} ·{" "}

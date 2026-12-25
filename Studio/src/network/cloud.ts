@@ -3,6 +3,7 @@ import {
   UserManager,
   WebStorageStateStore,
 } from "oidc-client-ts";
+import { validateMonitorReport, type MonitorReport } from "./monitoring.ts";
 import {
   readTopology,
   snapshotTopology,
@@ -27,6 +28,10 @@ export type CloudSession = {
   signedIn: boolean;
   callback: boolean;
   error?: string;
+};
+export type CloudBillingStatus = {
+  enabled: boolean;
+  state: "free" | "pending" | "pro" | "restricted";
 };
 
 function safeApiBase(value: string): string {
@@ -252,6 +257,63 @@ export function createCloudClient(
     return `/projects/${id}`;
   }
   return {
+    async monitorAgents(
+      id: string,
+    ): Promise<{ agentId: string; collectedAt: string }[]> {
+      const value = await request(`${pathId(id)}/monitoring`, "GET");
+      if (
+        !Array.isArray(value) ||
+        value.length > 8 ||
+        value.some(
+          (item) =>
+            !isRecord(item) ||
+            typeof item.agentId !== "string" ||
+            !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(item.agentId) ||
+            typeof item.collectedAt !== "string" ||
+            !Number.isFinite(Date.parse(item.collectedAt)),
+        )
+      )
+        throw new Error("Liste des agents invalide.");
+      return value as { agentId: string; collectedAt: string }[];
+    },
+    async billingStatus(): Promise<CloudBillingStatus> {
+      const value = await request("/billing/status", "GET");
+      if (
+        !isRecord(value) ||
+        value.environment !== "sandbox" ||
+        typeof value.enabled !== "boolean" ||
+        !["free", "pending", "pro", "restricted"].includes(String(value.state))
+      )
+        throw new Error("État d'abonnement invalide.");
+      return {
+        enabled: value.enabled,
+        state: value.state as "free" | "pending" | "pro" | "restricted",
+      };
+    },
+    async sandboxCheckout(term: "monthly" | "yearly"): Promise<string> {
+      const value = await request("/billing/checkout", "POST", { term });
+      if (
+        !isRecord(value) ||
+        value.environment !== "sandbox" ||
+        typeof value.url !== "string"
+      )
+        throw new Error("Paiement de test indisponible.");
+      const url = new URL(value.url);
+      if (url.protocol !== "https:" || url.username || url.password)
+        throw new Error("Adresse de paiement invalide.");
+      return url.href;
+    },
+    async monitorHistory(
+      id: string,
+      agentId: string,
+    ): Promise<MonitorReport[]> {
+      if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(agentId))
+        throw new Error("Agent invalide.");
+      const value = await request(`${pathId(id)}/monitoring/${agentId}`, "GET");
+      if (!Array.isArray(value) || value.length > 12)
+        throw new Error("Historique invalide.");
+      return value.map((item) => validateMonitorReport(item, true));
+    },
     async list(): Promise<CloudSummary[]> {
       const value = await request("/projects", "GET");
       if (!Array.isArray(value) || value.length > 100)

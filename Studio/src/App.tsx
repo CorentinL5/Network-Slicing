@@ -63,6 +63,9 @@ import {
   type SimulationResult,
 } from "./network/simulation";
 import { IpamInventoryPanel } from "./IpamInventory";
+import { PhysicalRackPanel } from "./components/PhysicalRackPanel";
+import { prunePhysical } from "./network/physical";
+import { MonitorPanel } from "./components/MonitorPanel";
 import { escapeCsvCell } from "./network/ipam";
 import { CloudProjects } from "./components/CloudProjects";
 import { ReportDialog } from "./components/ReportDialog";
@@ -492,7 +495,14 @@ function Workspace({
     [error, setError] = useState(""),
     [copied, setCopied] = useState(false);
   const [panel, setPanel] = useState<
-    "device" | "sites" | "security" | "guide" | "ipam" | null
+    | "device"
+    | "sites"
+    | "security"
+    | "guide"
+    | "ipam"
+    | "physical"
+    | "monitor"
+    | null
   >(null);
   const [siteFilter, setSiteFilter] = useState("all");
   const [base, setBase] = useState("192.168.1.0"),
@@ -516,6 +526,7 @@ function Workspace({
     setTopology(next);
   }
   function save(next: Topology) {
+    next = prunePhysical(next);
     const clean = snapshotTopology(next),
       updated = recordHistory(historyRef.current, clean);
     historyRef.current = updated;
@@ -1052,6 +1063,26 @@ function Workspace({
               <Layers size={17} />
               <span>IPAM</span>
             </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                open(null);
+                setPanel("physical");
+              }}
+            >
+              <Server size={17} />
+              <span>Baies</span>
+            </button>
+            <button
+              className="secondary"
+              onClick={() => {
+                open(null);
+                setPanel("monitor");
+              }}
+            >
+              <Activity size={17} />
+              <span>Supervision</span>
+            </button>
             <button className="secondary" onClick={() => open("simulation")}>
               <Activity size={17} />
               <span>Simuler</span>
@@ -1153,6 +1184,20 @@ function Workspace({
           <IpamInventoryPanel topology={topology} />
         </Modal>
       )}
+      {panel === "physical" && (
+        <Modal
+          title="Infrastructure physique"
+          close={() => setPanel(null)}
+          wide
+        >
+          <PhysicalRackPanel topology={topology} change={save} />
+        </Modal>
+      )}
+      {panel === "monitor" && (
+        <Modal title="Supervision réseau" close={() => setPanel(null)} wide>
+          <MonitorPanel />
+        </Modal>
+      )}
       {panel === "security" && (
         <Modal
           title="Centre de sécurité et vérifications"
@@ -1162,6 +1207,7 @@ function Workspace({
           <SecurityCenter
             topology={topology}
             onUpdate={updateDeviceById}
+            change={save}
             download={download}
           />
         </Modal>

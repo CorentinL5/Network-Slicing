@@ -7,6 +7,7 @@ import {
 } from "pdf-lib";
 import { auditTopology, sitesOf, siteFor } from "./audit.ts";
 import { buildIpamInventory } from "./ipam.ts";
+import { summarizePhysical } from "./physical.ts";
 import { verificationCommands } from "./verification.ts";
 import { assessDeviceCompatibility } from "../vendors/capabilities.ts";
 import { vendors } from "../vendors/index.ts";
@@ -209,6 +210,27 @@ export async function generateProjectReport(
     "Avant application : sauvegarder la configuration existante, tester sur un laboratoire et prévoir un accès console. Contrôler la connectivité et les droits d'accès après chaque modification.",
     { font: bold },
   );
+  if (topology.physical) {
+    section("6. Infrastructure physique et PoE");
+    const physical = summarizePhysical(topology);
+    limited(physical.racks, 100, (rack) =>
+      text(`${rack.name} · ${rack.usedU}/${rack.sizeU} U occupées`, {
+        font: bold,
+      }),
+    );
+    limited(topology.physical.assets ?? [], 500, (asset) =>
+      text(
+        `${asset.name} · ${topology.physical!.racks.find((rack) => rack.id === asset.rackId)?.name ?? asset.rackId} · U${asset.bottomU}–${asset.bottomU + asset.heightU - 1}`,
+      ),
+    );
+    limited(physical.power, 500, (power) =>
+      text(
+        `${names.get(power.nodeId) ?? power.nodeId} · ${power.knownDraw} W déclarés / ${power.budget ?? "budget inconnu"} W${power.complete ? "" : " · bilan incomplet"}`,
+      ),
+    );
+    text(`${physical.uncabledEdges} liaisons sans câble renseigné.`);
+    limited(physical.issues, 250, (issue) => text(issue.message));
+  }
   pages.forEach((current, index) => {
     current.drawLine({
       start: { x: MARGIN, y: 38 },

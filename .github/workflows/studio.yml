@@ -90,6 +90,7 @@ jobs:
         run: |
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/001_projects.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/002_billing_sandbox.sql
+          docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/003_monitoring.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test <<'SQL'
           CREATE ROLE platform_ci LOGIN PASSWORD 'ci_application_only' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
           GRANT network_platform_app TO platform_ci;
@@ -117,7 +118,7 @@ jobs:
       - run: go build ./cmd/network-agent
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
+    needs: [build, platform, agent]
     runs-on: ubuntu-latest
     permissions:
       pages: write

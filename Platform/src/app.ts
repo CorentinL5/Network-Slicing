@@ -4,6 +4,7 @@ import type { ProjectContent, ProjectRepository } from "./repository.ts";
 import type { VerifyToken } from "./auth.ts";
 import { createSchema, updateSchema } from "./schema.ts";
 import { validateTopology } from "./topology.ts";
+import type { MonitorReadRepository } from "./monitoring.ts";
 import { ProjectQuotaError, MAX_REVISIONS } from "./repository.ts";
 import {
   BillingConflict,
@@ -29,6 +30,7 @@ export function buildApp(dependencies: {
   verifyToken: VerifyToken;
   repository: ProjectRepository;
   billing?: SandboxBilling;
+  monitoring?: MonitorReadRepository;
 }) {
   const app = Fastify({
     bodyLimit: 1024 * 1024,
@@ -125,6 +127,48 @@ export function buildApp(dependencies: {
       },
     );
     app.get("/projects", async (request) => repository.list(subject(request)));
+    app.get<{ Params: { id: string } }>(
+      "/projects/:id/monitoring",
+      { schema: { params: idParams } },
+      async (request, reply) => {
+        const owner = subject(request);
+        if (!(await repository.get(owner, request.params.id)))
+          return reply.code(404).send({ error: "not_found" });
+        if (!dependencies.monitoring)
+          return reply.code(503).send({ error: "monitoring_unavailable" });
+        return dependencies.monitoring.list(owner, request.params.id);
+      },
+    );
+    app.get<{ Params: { id: string; agentId: string } }>(
+      "/projects/:id/monitoring/:agentId",
+      {
+        schema: {
+          params: {
+            ...idParams,
+            required: ["id", "agentId"],
+            properties: {
+              ...idParams.properties,
+              agentId: {
+                type: "string",
+                pattern: "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              },
+            },
+          },
+        },
+      },
+      async (request, reply) => {
+        const owner = subject(request);
+        if (!(await repository.get(owner, request.params.id)))
+          return reply.code(404).send({ error: "not_found" });
+        if (!dependencies.monitoring)
+          return reply.code(503).send({ error: "monitoring_unavailable" });
+        return dependencies.monitoring.history(
+          owner,
+          request.params.id,
+          request.params.agentId,
+        );
+      },
+    );
     app.get<{ Params: { id: string } }>(
       "/projects/:id",
       { schema: { params: idParams } },

@@ -12,6 +12,21 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "monitor" || os.Args[1] == "backup" || os.Args[1] == "compare-backups") {
+		var err error
+		if os.Args[1] == "monitor" {
+			err = runMonitor(os.Args[2:])
+		} else if os.Args[1] == "backup" {
+			err = runBackup(os.Args[2:])
+		} else {
+			err = runCompareBackups(os.Args[2:])
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	configPath := flag.String("config", "", "Path to explicit target configuration JSON")
 	knownHosts := flag.String("known-hosts", "", "Path to verified OpenSSH known_hosts")
 	output := flag.String("out", "", "New local report file path")

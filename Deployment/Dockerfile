@@ -22,6 +22,8 @@ RUN npm ci --omit=dev
 COPY --chown=node:node Platform/src ./src
 COPY --chown=node:node Studio/src/network/projects.ts /repo/Studio/src/network/projects.ts
 COPY --chown=node:node Studio/src/network/model.ts /repo/Studio/src/network/model.ts
+COPY --chown=node:node Studio/src/network/physical.ts /repo/Studio/src/network/physical.ts
+COPY --chown=node:node Studio/src/network/monitoring.ts /repo/Studio/src/network/monitoring.ts
 COPY --chown=node:node Deployment/platform-entry.mjs /repo/platform-entry.mjs
 USER node
 ENTRYPOINT ["node", "/repo/platform-entry.mjs"]

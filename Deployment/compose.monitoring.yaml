@@ -1,0 +1,25 @@
+# Optional staging profile. Provision CA-issued keys and registry before use.
+services:
+  platform:
+    environment:
+      MONITORING_ENABLED: "true"
+      MONITORING_TLS_CERT_FILE: /run/secrets/monitor_tls_cert
+      MONITORING_TLS_KEY_FILE: /run/secrets/monitor_tls_key
+      MONITORING_CLIENT_CA_FILE: /run/secrets/monitor_client_ca
+      MONITORING_AGENT_REGISTRY_FILE: /run/secrets/monitor_registry
+    ports:
+      - "9443:9443"
+    secrets:
+      - monitor_tls_cert
+      - monitor_tls_key
+      - monitor_client_ca
+      - monitor_registry
+secrets:
+  monitor_tls_cert:
+    file: ${MONITOR_TLS_CERT_FILE:?Set MONITOR_TLS_CERT_FILE}
+  monitor_tls_key:
+    file: ${MONITOR_TLS_KEY_FILE:?Set MONITOR_TLS_KEY_FILE}
+  monitor_client_ca:
+    file: ${MONITOR_CLIENT_CA_FILE:?Set MONITOR_CLIENT_CA_FILE}
+  monitor_registry:
+    file: ${MONITOR_REGISTRY_FILE:?Set MONITOR_REGISTRY_FILE}

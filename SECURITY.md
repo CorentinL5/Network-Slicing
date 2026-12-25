@@ -16,6 +16,8 @@ Utilisez le signalement privé de sécurité du dépôt GitHub lorsque disponibl
 | API de préproduction | Accès interclient, révision écrasée, stockage excessif | OIDC, politiques RLS, contrôle de révision, quotas, validation et limitation de débit par sujet |
 | Collecteur local | Homme du milieu, commande injectée, sortie excessive | Clés hôtes OpenSSH vérifiées, commandes fixes, délais, sortie bornée et fichier local |
 | Paiement de test | Prix falsifié, association erronée d’abonnement | Catalogue serveur, transaction rattachée au sujet, statut relu depuis Paddle sandbox |
+| Supervision V5 | Usurpation d'agent, fuite de données, rejeu | TLS mutuel, empreintes autorisées et liées au projet, alias de cibles, schéma strict et quotas |
+| Sauvegardes V5 | Exposition de configurations et de secrets | Chiffrement age avec clé publique, manifeste local, aucune commande d'écriture |
 
 Le navigateur conserve les projets locaux. Les données de topologie peuvent être sensibles même sans mot de passe. Les champs libres peuvent contenir des informations confidentielles. Protégez les exports et évitez d’y introduire des secrets.
 

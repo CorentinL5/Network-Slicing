@@ -48,6 +48,16 @@ The Studio build uses `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID` and `VITE_API
 
 ## Operations
 
+### V5 monitoring staging
+
+Fresh databases include `003_monitoring.sql`. For an existing volume, apply it once with the migration owner before enabling the listener. Issue a TLS server certificate for the monitoring DNS hostname, and a distinct client certificate for each agent using a trusted client CA. Keep the CA signing key offline. Create a restricted registry JSON file containing an array of entries with `fingerprint` (SHA-256 of the certificate DER, hexadecimal without colons), `subject` (verified OIDC subject), `projectId` (existing project UUID), `agentId` and `targets` (explicit aliases). Registry files and keys are deployment secrets. Revocation requires removing the fingerprint and restarting Platform; use short-lived certificates. Do not rely on a transmitted subject header.
+
+Set `MONITOR_TLS_CERT_FILE`, `MONITOR_TLS_KEY_FILE`, `MONITOR_CLIENT_CA_FILE`, and `MONITOR_REGISTRY_FILE` to the corresponding local files. Ensure the container's restricted user can read them. Validate the optional overlay with `docker compose -f compose.yaml -f compose.monitoring.yaml config --quiet`. After authorized staging validation, use the same two Compose files to start the stack. The agent targets `https://<monitor-host>:9443/metrics` with a client certificate and key. Restrict firewall access to known agent networks where practical. The optional overlay exposes only the dedicated mutually authenticated port. No cloud-initiated network-device commands exist.
+
+### Encrypted VPS backups
+
+Use the Linux script `bash backup.sh /restricted/backups age1...` from an authorized scheduled task. It streams the two database dumps and Caddy data directly through age encryption. Verify `SHA256SUMS` and decryption in an isolated environment, recreate the database roles with the deployment initialization scripts, and test `pg_restore` on disposable databases. Keep the recipient's private identity offline. Do not use the script as evidence that a production restoration has succeeded.
+
 Database initialization scripts run only on empty volumes. Keycloak imports the realm only when it does not already exist. Changes to secrets or the realm JSON do not update existing databases. Rotate database passwords in PostgreSQL and update the corresponding secret files together. Manage existing realm settings in Keycloak. Replace the bootstrap administrator with a named administrator and remove the bootstrap account after setup. Keep the bootstrap secret private.
 
 Back up both databases and Caddy's data volume. Test restoration on a separate system. Monitor certificate renewal, disk space and service health. Apply security updates to the pinned images after testing new digests. Add edge rate limits, monitoring and an operational access policy before public use. The API database is tied to one issuer. A change of issuer requires an identity migration.

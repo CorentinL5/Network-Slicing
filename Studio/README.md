@@ -57,6 +57,14 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations so
 
 ## Architecture
 
+### V5 — Exploitation et infrastructure physique
+
+- **Baies** : élévations par site de 6 à 48U, équipements du projet, panneaux de brassage, onduleurs, étagères et guide-câbles. Les supports cuivre, fibre ou DAC et les budgets PoE sont déclarés manuellement. Les conflits et informations inconnues sont signalés et inclus dans le dossier PDF.
+- **Supervision** : import de plusieurs instantanés JSON SNMPv3 du collecteur Go, état des cibles, débits, compteurs d'erreurs et alertes. Les indicateurs ne sont pas assimilés à une preuve de panne électrique. Les rapports locaux restent en mémoire.
+- **Sécurité > Collecte locale** : les observations LLDP/CDP des commandes Cisco réussies et complètes proposent des liaisons entre ports identifiés. Chaque liaison doit être approuvée. Les correspondances ambiguës et ports occupés restent à vérifier.
+- **Sécurité > Sauvegardes** : historique des manifestes d'archives locales chiffrées. La comparaison Cisco permet d'exporter un plan de modification et de récupération à valider en laboratoire.
+- **Cloud** : supervision facultative des projets distants via les agents mTLS enregistrés par l'administrateur. La bêta reste soumise à une inscription et aux droits de projet. La facturation réelle et les commandes d'écriture sur les équipements nécessitent une qualification séparée.
+
 ### Socle professionnel V4
 
 - **IPAM** : inventaire IPv4 calculé à partir du projet, par site, avec adresses d’interfaces, sous-réseaux, pools DHCP, anomalies et export CSV. Les baux réels et réservations externes doivent être vérifiés sur le réseau.

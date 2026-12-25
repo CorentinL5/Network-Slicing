@@ -1,6 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { Device, DeviceKind } from "./model.ts";
 import { ipv4ToNumber } from "./model.ts";
+import { validPhysical, type PhysicalPlan } from "./physical.ts";
 
 export type NetworkNode = Node<Device, "device">;
 export interface PlannedSubnet {
@@ -30,6 +31,7 @@ export type Topology = {
   plan?: PlannedSubnet[];
   sites?: Site[];
   siteLinks?: SiteLink[];
+  physical?: PhysicalPlan;
 };
 export type Project = { id: string; name: string; topology: Topology };
 export type ProjectStore = {
@@ -662,6 +664,12 @@ export function readTopology(value: unknown): Topology {
     )
       fail();
   }
+  const siteData = readSites(value, nodes);
+  if (
+    value.physical !== undefined &&
+    !validPhysical(value.physical, { nodes, edges, ...siteData })
+  )
+    fail();
   return {
     nodes,
     edges,
@@ -680,7 +688,10 @@ export function readTopology(value: unknown): Topology {
           ]) as PlannedSubnet[],
         }
       : {}),
-    ...readSites(value, nodes),
+    ...siteData,
+    ...(value.physical !== undefined
+      ? { physical: value.physical as PhysicalPlan }
+      : {}),
   };
 }
 
@@ -748,6 +759,54 @@ function readSites(
 /** Remove React Flow's transient selection and measurement state before saving. */
 export function snapshotTopology(topology: Topology): Topology {
   return {
+    ...(topology.physical
+      ? {
+          physical: {
+            racks: topology.physical.racks.map(
+              ({ id, name, sizeU, siteId }) => ({ id, name, sizeU, siteId }),
+            ),
+            placements: topology.physical.placements.map(
+              ({ nodeId, rackId, bottomU, heightU }) => ({
+                nodeId,
+                rackId,
+                bottomU,
+                heightU,
+              }),
+            ),
+            ports: topology.physical.ports.map(
+              ({ nodeId, port, media, poeMaxWatts, drawWatts }) => ({
+                nodeId,
+                port,
+                media: [...media],
+                poeMaxWatts,
+                drawWatts,
+              }),
+            ),
+            cables: topology.physical.cables.map(({ edgeId, medium }) => ({
+              edgeId,
+              medium,
+            })),
+            power: topology.physical.power.map(({ nodeId, watts }) => ({
+              nodeId,
+              watts,
+            })),
+            ...(topology.physical.assets
+              ? {
+                  assets: topology.physical.assets.map(
+                    ({ id, rackId, name, kind, bottomU, heightU }) => ({
+                      id,
+                      rackId,
+                      name,
+                      kind,
+                      bottomU,
+                      heightU,
+                    }),
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
     ...(topology.plan
       ? {
           plan: projectFields(topology.plan, [
