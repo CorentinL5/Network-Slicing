@@ -44,8 +44,7 @@ import {
   FileText,
 } from "lucide-react";
 import {
-  createConfigurationArchive,
-  generateConfigurations,
+  prepareDeployment,
 } from "./network/configurations";
 import "@xyflow/react/dist/style.css";
 import "./App.css";
@@ -487,9 +486,12 @@ function Workspace({
   const [selectedId, setSelectedId] = useState<string | null>(null),
     [vendorFilter, setVendorFilter] = useState("cisco"),
     [search, setSearch] = useState(""),
-    [dialog, setDialog] = useState<"scripts" | "plan" | "simulation" | null>(
+    [dialog, setDialog] = useState<"preparation" | "scripts" | "plan" | "simulation" | null>(
       null,
     ),
+    [preparation, setPreparation] = useState<ReturnType<typeof prepareDeployment> | null>(null),
+    [preparedRevision, setPreparedRevision] = useState(""),
+    [exportingDossier, setExportingDossier] = useState(false),
     [configs, setConfigs] = useState<Configuration[]>([]),
     [configIndex, setConfigIndex] = useState(0),
     [error, setError] = useState(""),
@@ -723,28 +725,38 @@ function Workspace({
     setBaseline(null);
     setFailureEdge("");
   }
-  function generate() {
+  function reviewDeployment() {
     try {
-      const result = generateConfigurations(ref.current);
-      setConfigs(result);
-      setConfigIndex(0);
-      setCopied(false);
-      open("scripts");
+      setPreparation(prepareDeployment(ref.current));
+      setPreparedRevision(exportProject({ ...project, topology: ref.current }));
+      open("preparation");
     } catch (e) {
       setError((e as Error).message);
     }
   }
-  function zip() {
+  function generate() {
+    if (!preparation || preparation.findings.some((issue) => issue.severity === "error")) return;
+    if (preparedRevision !== exportProject({ ...project, topology: ref.current })) {
+      reviewDeployment();
+      return;
+    }
+    setConfigs(preparation.configurations);
+    setConfigIndex(0);
+    setCopied(false);
+    open("scripts");
+  }
+  async function zip() {
     try {
-      download(
-        `${safeName(project.name)}-configurations.zip`,
-        createConfigurationArchive(configs, {
-          ...project,
-          topology: ref.current,
-        }),
-      );
+      if (preparedRevision !== exportProject({ ...project, topology: ref.current }))
+        throw new Error("Le projet a changé. Vérifiez et générez de nouveau les fichiers.");
+      const snapshot = { ...project, topology: snapshotTopology(ref.current) };
+      setExportingDossier(true);
+      const { createDeploymentDossier } = await import("./network/deploymentDossier");
+      download(`${safeName(snapshot.name)}-mise-en-service.zip`, await createDeploymentDossier(configs, snapshot));
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setExportingDossier(false);
     }
   }
   function calculate() {
@@ -1090,9 +1102,9 @@ function Workspace({
                 <b className="issue-count">{issues.length}</b>
               )}
             </button>
-            <button className="primary generate" onClick={generate}>
+            <button className="primary generate" onClick={reviewDeployment}>
               <Code2 size={18} />
-              <span>Générer les scripts</span>
+              <span>Vérifier et préparer</span>
             </button>
           </div>
           <div
@@ -1233,7 +1245,8 @@ function Workspace({
               <h2>
                 {
                   {
-                    scripts: "Configurations réseau",
+                    preparation: "Préparer la mise en service",
+                    scripts: "Scripts et guides réseau",
                     plan: "Plan d’adressage VLSM",
                     simulation: "Simulation de connectivité",
                   }[dialog]
@@ -1247,6 +1260,49 @@ function Workspace({
                 <X size={21} />
               </button>
             </div>
+            {dialog === "preparation" && preparation && (
+              <div className="preparation-content">
+                <p>Vérifiez votre conception avant de générer les scripts et guides de configuration.</p>
+                <div className="preparation-summary">
+                  <strong>{preparation.devices.length} équipements</strong>
+                  <span>{preparation.findings.filter((issue) => issue.severity === "error").length} erreurs bloquantes</span>
+                  <span>{preparation.findings.filter((issue) => issue.severity === "warning").length} points à vérifier</span>
+                </div>
+                {preparation.findings.length > 0 && (
+                  <section>
+                    <h3>Contrôles de conception</h3>
+                    <ul className="preparation-findings">
+                      {[...preparation.findings].sort((a, b) => Number(a.severity !== "error") - Number(b.severity !== "error")).map((issue, index) => (
+                        <li key={index} className={issue.severity === "error" ? "error" : "muted"}>
+                          <strong>{issue.severity === "error" ? "À corriger" : "À vérifier"} — </strong>
+                          {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                <section>
+                  <h3>Ordre de mise en service proposé</h3>
+                  <p className="muted">Vérifiez les dépendances entre les équipements, notamment le contrôleur, le DNS et RADIUS.</p>
+                  <ol className="preparation-devices">
+                    {preparation.devices.map((entry) => (
+                      <li key={entry.id}>
+                        <strong>{entry.device.hostname} · {entry.site}</strong>
+                        <small>{entry.device.model ?? entry.device.vendor} · {entry.device.firmware || "Version à vérifier"}</small>
+                        <small>{entry.configuration?.filename ?? "Génération impossible"} · {entry.device.kind === "pc" ? "Guide poste client" : ({ declared: "Profil déclaré", generic: "Profil générique", unknown: "Modèle non identifié", unsupported: "Hors périmètre" }[entry.compatibility.status])}</small>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+                <p className="muted">Les contrôles portent sur le projet. Vérifiez les versions, les CVE et les configurations sur le matériel réel avant toute intervention.</p>
+                <div className="modal-actions">
+                  <button className="secondary" onClick={() => open(null)}>Retour au projet</button>
+                  <button className="primary" onClick={generate} disabled={preparation.findings.some((issue) => issue.severity === "error")}>
+                    <Code2 size={16}/> Générer scripts et guides
+                  </button>
+                </div>
+              </div>
+            )}
             {dialog === "scripts" && (
               <>
                 <div className="script-tabs">
@@ -1263,6 +1319,10 @@ function Workspace({
                     </button>
                   ))}
                 </div>
+                <p className="muted">Le dossier ZIP contient les scripts, le PDF, l’inventaire, les guides de mise en service et un manifeste de révision.</p>
+                {configs[configIndex]?.text !== preparation?.configurations[configIndex]?.text && (
+                  <p className="error" role="status">Fichier modifié manuellement. Testez et revalidez ce contenu avant application.</p>
+                )}
                 <textarea
                   className="script-editor"
                   aria-label="Configuration générée"
@@ -1306,9 +1366,9 @@ function Workspace({
                     <Download size={16} />
                     Fichier
                   </button>
-                  <button className="primary" onClick={zip}>
+                  <button className="primary" onClick={zip} disabled={exportingDossier}>
                     <Download size={16} />
-                    Tout télécharger (ZIP)
+                    {exportingDossier ? "Préparation du dossier…" : "Dossier de mise en service (ZIP)"}
                   </button>
                 </div>
               </>

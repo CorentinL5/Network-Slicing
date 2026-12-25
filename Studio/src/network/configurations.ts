@@ -1,7 +1,8 @@
 import { zipSync, strToU8 } from "fflate";
 import type { Configuration, Device } from "./model.ts";
 import { subnetMask } from "./model.ts";
-import { diagnose } from "./simulation.ts";
+import { buildIpamInventory } from "./ipam.ts";
+import { assessDeviceCompatibility } from "../vendors/capabilities.ts";
 import { ensureAdvancedSupport } from "./validation.ts";
 import { exportProject, type Project, type Topology } from "./projects.ts";
 import { vendors } from "../vendors/index.ts";
@@ -37,29 +38,107 @@ function clientConfig(device: Device): Configuration {
       "Appliquez ces paramètres IPv4 dans les propriétés réseau de Windows ou Linux.",
   };
 }
-export function generateConfigurations(topology: Topology): Configuration[] {
-  const issues = diagnose(topology).filter(
-    (issue) => issue.severity === "error",
-  );
-  if (issues.length)
-    throw new Error(issues.map((issue) => issue.message).join("\n"));
-  if (!topology.nodes.length) throw new Error("Ajoutez un équipement réseau.");
-  return topology.nodes.map(({ data }) => {
-    try {
-      if (data.kind === "pc") return clientConfig(data);
-      const adapter = vendors[data.vendor];
-      if (!adapter) throw new Error("Profil constructeur inconnu.");
-      ensureAdvancedSupport(data);
-      return adapter.generate(data);
-    } catch (e) {
-      throw new Error(`${data.hostname} : ${(e as Error).message}`);
-    }
-  });
+export interface PreparationFinding {
+  severity: "error" | "warning";
+  message: string;
 }
-export function createConfigurationArchive(
+
+export interface PreparedDevice {
+  id: string;
+  device: Device;
+  site: string;
+  compatibility: ReturnType<typeof assessDeviceCompatibility>;
+  configuration?: Configuration;
+  prerequisites: string[];
+  checks: string[];
+}
+
+const deploymentOrder: Record<Device["kind"], number> = {
+  switch: 0, router: 1, firewall: 1, server: 2, nas: 2, ap: 3, pc: 4,
+};
+
+export function prepareDeployment(topology: Topology) {
+  const findings: PreparationFinding[] = auditTopology(topology)
+    .filter((issue) => issue.severity !== "info")
+    .map((issue) => ({
+      severity: issue.severity === "critical" ? "error" : "warning",
+      message: [issue.device, issue.title, issue.explanation].filter(Boolean).join(" — "),
+    }));
+  for (const issue of buildIpamInventory(topology).issues)
+    findings.push({ severity: issue.severity, message: `${issue.site} — ${issue.message}` });
+  if (!topology.nodes.length)
+    findings.push({ severity: "error", message: "Ajoutez un équipement réseau." });
+
+  const devices: PreparedDevice[] = topology.nodes.map(({ id, data }) => {
+    const compatibility = assessDeviceCompatibility(data, vendors);
+    const prerequisites = [
+      "Identifier les interfaces réelles et prévoir un accès de récupération.",
+      ...(data.kind === "switch" ? ["Identifier les liaisons montantes et les VLAN attendus."] : []),
+      ...(data.kind === "router" || data.kind === "firewall"
+        ? ["Préparer les réseaux raccordés et obtenir les paramètres WAN réels."] : []),
+      ...(data.kind === "server" || data.kind === "nas"
+        ? ["Vérifier l’adressage, la résolution DNS et les rôles nécessaires."] : []),
+      ...(data.kind === "ap" ? ["Préparer le contrôleur, les VLAN et, si nécessaire, RADIUS."] : []),
+      ...(data.kind === "pc" ? ["Vérifier que le réseau d’accès et le DHCP sont prêts."] : []),
+    ];
+    let configuration: Configuration | undefined;
+    try {
+      if (compatibility.status === "unsupported")
+        throw new Error(compatibility.messages.join(" "));
+      if (data.kind === "pc") configuration = clientConfig(data);
+      else {
+        const adapter = vendors[data.vendor];
+        if (!adapter) throw new Error("Profil constructeur inconnu.");
+        ensureAdvancedSupport(data);
+        configuration = adapter.generate(data);
+      }
+    } catch (e) {
+      findings.push({ severity: "error", message: `${data.hostname} — ${(e as Error).message}` });
+    }
+    if (data.kind !== "pc")
+      findings.push({
+        severity: "warning",
+        message: `${data.hostname} — ${compatibility.messages.join(" ")}`,
+      });
+    return { id, device: data, site: siteFor(topology, data).name, compatibility,
+      configuration, prerequisites, checks: verificationCommands(data) };
+  });
+  const filenames = new Set(["deploiement.md", "verification.md", "inventaire.md", "topologie.json", "dossier.pdf", "manifeste.json"]);
+  for (const { configuration } of devices) {
+    if (!configuration) continue;
+    const filename = configuration.filename.toLowerCase();
+    if (!/^[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z0-9]+$/.test(configuration.filename) || filenames.has(filename))
+      findings.push({ severity: "error", message: `Nom de fichier invalide ou en double : ${configuration.filename}` });
+    filenames.add(filename);
+  }
+  return {
+    devices: [...devices].sort((a, b) => deploymentOrder[a.device.kind] - deploymentOrder[b.device.kind]),
+    configurations: devices.flatMap((entry) => entry.configuration ? [entry.configuration] : []),
+    findings,
+  };
+}
+
+export function generateConfigurations(topology: Topology): Configuration[] {
+  const preparation = prepareDeployment(topology);
+  const errors = preparation.findings.filter((issue) => issue.severity === "error");
+  if (errors.length) throw new Error(errors.map((issue) => issue.message).join("\n"));
+  return preparation.configurations;
+}
+export function createConfigurationFiles(
   configs: Configuration[],
   project: Project,
-): Uint8Array {
+) {
+  const preparation = prepareDeployment(project.topology);
+  const errors = preparation.findings.filter((issue) => issue.severity === "error");
+  if (errors.length) throw new Error(errors.map((issue) => issue.message).join("\n"));
+  const expected = preparation.configurations;
+  const expectedByName = new Map(expected.map((config) => [config.filename, config]));
+  if (configs.length !== expected.length ||
+      configs.some((config) => !expectedByName.has(config.filename)))
+    throw new Error("Les fichiers ne correspondent plus au projet. Régénérez les configurations.");
+  const edited = new Set(configs.filter((config) =>
+    config.text !== expectedByName.get(config.filename)?.text
+  ).map((config) => config.filename));
   const files: Record<string, Uint8Array> = Object.create(null);
   for (const config of configs) {
     if (
@@ -76,13 +155,40 @@ export function createConfigurationArchive(
     files[config.filename] = strToU8(config.text);
   }
   files["DEPLOIEMENT.md"] = strToU8(
-    "# Configurations réseau — guide pas à pas\n\n1. Identifiez les modèles et les versions réelles, puis comparez toutes les interfaces au projet. Remplacez les IP WAN d’exemple et sauvegardez chaque configuration existante.\n2. Préparez un laboratoire et une connexion console ou une solution de récupération. Configurez les switches et les liaisons physiques.\n3. Configurez les routeurs et pare-feux (adresses, routes, règles, NAT, DMZ et tunnels). Vérifiez les accès avant de poursuivre.\n4. Configurez les serveurs et installez les rôles nécessaires. En cas de redémarrage, reprenez le guide après son achèvement. Autorisez DHCP dans Active Directory si nécessaire et créez les groupes d’authentification.\n5. Configurez les points d’accès et postes clients. Saisissez les secrets directement sur le matériel ou le contrôleur. Vérifiez la séparation des invités et de la DMZ.\n6. Suivez VERIFICATION.md, enregistrez les résultats et archivez la configuration validée. En cas d’échec, utilisez la sauvegarde et la procédure de récupération de l’équipement.\n\n" +
-      configs
-        .map(
-          (c) =>
-            `## ${c.filename}\n${c.instructions ?? "Suivez le guide du constructeur pour appliquer cette configuration ou ces instructions au profil correspondant."}`,
-        )
-        .join("\n\n"),
+    "# Configurations réseau — guide pas à pas\n\n" +
+    `Projet : ${project.name}\n\n` +
+    "Statut : dossier de préparation à qualifier sur le matériel réel.\n" +
+    (edited.size ? "\n**Attention : fichiers modifiés manuellement, à revalider en laboratoire.** " +
+      [...edited].join(", ") + "\n" : "") +
+    "\n## Avant intervention\n" +
+    "- Vérifier le modèle, la version, les licences et les paramètres WAN réels. Consulter les CVE applicables.\n" +
+    "- Réserver un accès console ou un accès de récupération. Sauvegarder la configuration existante hors de l’équipement.\n" +
+    "- Tester les changements en laboratoire et préparer une fenêtre de maintenance.\n" +
+    "- Vérifier les dépendances locales : un switch administré par contrôleur peut nécessiter un serveur et un réseau de gestion déjà opérationnels.\n" +
+    "\n## Points à résoudre avant mise en service\n" +
+    preparation.findings.map((issue) => `- ${issue.message}`).join("\n") +
+    "\n\n## Ordre de mise en service proposé\n\n" +
+    preparation.devices.map((entry, index) => {
+      const config = entry.configuration!;
+      const output = entry.device.kind === "pc" ? "Guide poste client" :
+        entry.compatibility.profile?.output === "guide" ? "Guide contrôleur" : "Configuration à qualifier";
+      return [
+        `### ${index + 1}. ${entry.device.hostname} — ${entry.site}`,
+        `- Modèle : ${entry.device.model ?? entry.device.vendor} · Version : ${entry.device.firmware ?? "à vérifier"}`,
+        `- Livrable : ${config.filename} (${output}${edited.has(config.filename) ? ", modifié manuellement" : ""})`,
+        ...project.topology.edges.filter((edge) => edge.source === entry.id || edge.target === entry.id).map((edge) => {
+          const outgoing = edge.source === entry.id;
+          const peer = project.topology.nodes.find((node) => node.id === (outgoing ? edge.target : edge.source));
+          return `- [ ] Relier ${outgoing ? edge.sourceHandle : edge.targetHandle} à ${peer?.data.hostname} / ${outgoing ? edge.targetHandle : edge.sourceHandle}.`;
+        }),
+        ...entry.prerequisites.map((step) => `- [ ] ${step}`),
+        `- [ ] ${config.instructions ?? "Suivre la procédure du constructeur pour appliquer le fichier."}`,
+        "- [ ] Contrôler chaque résultat avant de poursuivre :",
+        ...entry.checks.map((check) => `  - [ ] ${check}`),
+        "- En cas d’échec : arrêter les changements, conserver les résultats, utiliser l’accès de récupération et restaurer la sauvegarde selon la procédure du constructeur.",
+      ].join("\n");
+    }).join("\n\n") +
+    "\n\n## Validation finale\n- [ ] Tester les accès autorisés et interdits, les services et les liaisons intersite.\n- [ ] Enregistrer les résultats dans VERIFICATION.md.\n- [ ] Archiver les configurations effectivement validées.\n",
   );
   files["VERIFICATION.md"] = strToU8(
     "# Contrôles de mise en service\n\n" +
@@ -91,7 +197,7 @@ export function createConfigurationArchive(
           (node) =>
             `## ${node.data.hostname} — ${siteFor(project.topology, node.data).name}\n\n` +
             verificationCommands(node.data)
-              .map((command) => `- ${command}`)
+              .map((command) => `- [ ] ${command} — Résultat : à renseigner`)
               .join("\n"),
         )
         .join("\n\n") +
@@ -129,5 +235,12 @@ export function createConfigurationArchive(
         .join("\n"),
   );
   files["topologie.json"] = strToU8(exportProject(project));
-  return zipSync(files);
+  return { files, edited: [...edited] };
+}
+
+export function createConfigurationArchive(
+  configs: Configuration[],
+  project: Project,
+): Uint8Array {
+  return zipSync(createConfigurationFiles(configs, project).files);
 }

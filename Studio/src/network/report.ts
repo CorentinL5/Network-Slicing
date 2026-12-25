@@ -8,10 +8,11 @@ import {
 import { auditTopology, sitesOf, siteFor } from "./audit.ts";
 import { buildIpamInventory } from "./ipam.ts";
 import { summarizePhysical } from "./physical.ts";
-import { verificationCommands } from "./verification.ts";
+import { prepareDeployment } from "./configurations.ts";
 import { assessDeviceCompatibility } from "../vendors/capabilities.ts";
 import { vendors } from "../vendors/index.ts";
 import type { Project } from "./projects.ts";
+import { projectRevision } from "./revision.ts";
 
 const PAGE_WIDTH = 595.28;
 const PAGE_HEIGHT = 841.89;
@@ -60,6 +61,7 @@ function wrap(value: string, font: PDFFont, size: number, width: number) {
 export async function generateProjectReport(
   project: Project,
   generatedAt = new Date(),
+  modifiedFiles: string[] = [],
 ): Promise<Uint8Array> {
   const document = await PDFDocument.create();
   const regular = await document.embedFont(StandardFonts.Helvetica);
@@ -132,6 +134,9 @@ export async function generateProjectReport(
     `Généré le ${generatedAt.toISOString().slice(0, 10)} (UTC) · État souhaité du réseau`,
     { color: muted, spacing: 10 },
   );
+  text(`Révision SHA-256 du projet : ${await projectRevision(project)}`, { color: muted });
+  if (modifiedFiles.length)
+    text(`Fichiers modifiés manuellement, à revalider en laboratoire : ${modifiedFiles.join(", ")}`, { font: bold });
   const { topology } = project;
   const count = (number: number, singular: string, plural: string) =>
     `${number} ${number === 1 ? singular : plural}`;
@@ -201,10 +206,17 @@ export async function generateProjectReport(
       `${issue.severity === "error" ? "ERREUR" : "AVERTISSEMENT"} · ${issue.site} — ${issue.message}`,
     ),
   );
-  section("5. Vérifications de mise en service");
-  limited(topology.nodes, 100, ({ data }) => {
-    text(data.hostname, { font: bold });
-    text(verificationCommands(data).join(" | "));
+  section("5. Préparation et ordre de mise en service");
+  const preparation = prepareDeployment(topology);
+  const blockers = preparation.findings.filter((issue) => issue.severity === "error");
+  text(blockers.length ? `Génération bloquée : ${blockers.length} erreurs à corriger.` : "Configurations générables, à qualifier sur le matériel réel.", { font: bold });
+  limited(blockers, 250, (issue) => text(issue.message));
+  limited(preparation.devices, 100, (entry) => {
+    text(`${entry.device.hostname} — ${entry.site} · ${entry.configuration?.filename ?? "Génération impossible"}`, { font: bold });
+    entry.prerequisites.forEach((step) => text(step));
+    text(entry.configuration?.instructions ?? "Corriger les anomalies avant la génération.");
+    entry.checks.forEach((check) => text(check));
+    text("En cas d’échec, interrompre les changements et restaurer la sauvegarde selon la procédure du constructeur.");
   });
   text(
     "Avant application : sauvegarder la configuration existante, tester sur un laboratoire et prévoir un accès console. Contrôler la connectivité et les droits d'accès après chaque modification.",

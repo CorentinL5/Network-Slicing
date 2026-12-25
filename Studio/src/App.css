@@ -1482,3 +1482,11 @@ th {
 .monitor-bar.out {
   background: #15926a;
 }
+
+
+.preparation-content { display: grid; gap: 14px; }
+.preparation-summary { display: flex; flex-wrap: wrap; gap: 8px; }
+.preparation-summary > * { padding: 8px 12px; background: #edf2f8; border-radius: 6px; }
+.preparation-findings, .preparation-devices { display: grid; gap: 8px; padding-left: 24px; }
+.preparation-devices li { padding: 8px 12px; border: 1px solid #d6e0ec; border-radius: 7px; }
+.preparation-devices small { display: block; margin-top: 4px; color: #536d88; }

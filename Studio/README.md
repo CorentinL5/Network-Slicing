@@ -24,7 +24,7 @@ Node.js 24 est recommandé.
 5. Cliquez sur **VLSM** pour calculer des plages, enregistrer le plan et attribuer des adresses aux interfaces ou aux pools DHCP.
 6. Ouvrez **Sécurité** pour diagnostiquer les configurations, rechercher une CVE par produit et version et analyser une configuration ou des sorties de commandes. Le texte importé dans l’analyse locale reste temporaire.
 7. Ouvrez **Simuler** pour vérifier logiquement un ping et consulter les baux DHCP. Le diagnostic indique ce qui bloque.
-8. Cliquez sur **Générer les scripts**. Prévisualisez les fichiers et téléchargez l’archive ZIP. Le fichier DEPLOIEMENT.md donne les étapes, VERIFICATION.md les commandes de contrôle, INVENTAIRE.md la liste des équipements et des réseaux et topologie.json permet de réimporter le projet.
+8. Cliquez sur **Vérifier et préparer**. Corrigez les erreurs bloquantes, examinez les avertissements et l’ordre proposé. Cliquez sur **Générer scripts et guides**. Prévisualisez les fichiers et téléchargez le dossier ZIP. Le fichier DEPLOIEMENT.md décrit les étapes propres à chaque équipement, VERIFICATION.md contient les contrôles à consigner, INVENTAIRE.md recense les équipements et les réseaux, DOSSIER.pdf regroupe la documentation et topologie.json permet de réimporter le projet. MANIFESTE.json associe les fichiers à une empreinte SHA-256 du projet et signale les configurations modifiées manuellement.
 
 Les projets v1/v2 restent importables. Le stockage navigateur conserve les projets v3. Les secrets ne font pas partie des champs de configuration et les clés de secrets connues sont retirées des topologies importées. Après génération, saisissez les secrets directement sur l’équipement ou le serveur. Conservez une copie JSON avant de changer de navigateur.
 
@@ -53,9 +53,16 @@ La recherche CVE utilise l’API **NVD 2.0** en direct, sans clé API, et le dic
 
 Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directement joignable, ACL ICMP, OSPF intra-aire approximatif et règles ICMP FortiGate avec retour stateful. La simulation ne reproduit pas l’intégralité des protocoles réels. NAT, VIP, tunnels VPN, routage BGP, convergence multi-aire, IPv6, redondance STP/LACP/VRRP, Wi-Fi et trafic applicatif ne sont pas simulés. Le relais DHCP peut être configuré mais son trafic n’est pas simulé.
 
-Aucune connexion directe aux appareils n’est effectuée. Les configurations sont destinées au laboratoire. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La configuration automatique par SSH/API et la qualification sur matériel physique restent des évolutions ultérieures.
+Aucune connexion directe aux appareils n’est effectuée. Les configurations sont destinées au laboratoire. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
 
 ## Architecture
+
+### V6 en développement — Conception et mise en service
+
+- Contrôle avant génération des incohérences de topologie, de l’adressage, des profils et des contraintes des adaptateurs. Les erreurs bloquent les exports de configuration. Les avertissements décrivent les vérifications restantes.
+- Dossier de mise en service par équipement, avec ports à relier, prérequis, ordre proposé, contrôles et récupération. L’ordre par type d’équipement doit être adapté aux dépendances réelles.
+- Archive ZIP et PDF liés par l’empreinte SHA-256 de la topologie exportée. Le manifeste permet de contrôler l’intégrité des fichiers du dossier. Les empreintes ne constituent pas une signature ni une qualification du matériel.
+- À poursuivre : dépendances explicites, procédures de modification de réseaux existants, parcours de qualification laboratoire/production et critères de couverture constructeur.
 
 ### V5 — Exploitation et infrastructure physique
 
@@ -79,7 +86,7 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations so
 
 ### Feuille de route
 
-Le studio communautaire conserve son fonctionnement local. La plateforme Pro est destinée à des techniciens, administrateurs réseau et prestataires, avec comptes, synchronisation facultative, suivi des révisions, supervision, sauvegarde et déploiement contrôlé. Les services commerciaux seront hébergés sur un VPS distinct. L’offre Pro est prévue à 9,90 €/mois ou 99 €/an, à valider avec les premiers clients. Le prestataire envisagé est [Paddle](https://www.paddle.com/pricing), avec souscriptions et droits vérifiés côté serveur. Les paiements et accès aux équipements réels restent soumis à une qualification séparée.
+Le studio communautaire conserve son fonctionnement local. La plateforme Pro est destinée à des techniciens, administrateurs réseau et prestataires, avec comptes, synchronisation facultative, suivi des révisions, dossiers de mise en service avancés, supervision et sauvegarde. Les services commerciaux seront hébergés sur un VPS distinct. L’offre Pro est prévue à 9,90 €/mois ou 99 €/an, à valider avec les premiers clients. Le prestataire envisagé est [Paddle](https://www.paddle.com/pricing), avec souscriptions et droits vérifiés côté serveur. Les paiements et accès aux équipements réels restent soumis à une qualification séparée.
 
 - `src/network/` : modèle, VLSM, validation, simulation, projets multisites, modèles de création, diagnostic, recherche CVE et archives.
 - `src/vendors/` : adaptateurs indépendants et profils matériels, générateurs Cisco/FortiGate/serveurs et autres constructeurs.
