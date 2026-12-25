@@ -76,7 +76,6 @@ import {
   type ProjectStore,
   type PlannedSubnet,
   addProject,
-  deleteProject,
   duplicateProject,
   createHistory,
   loadProjectStore,
@@ -90,6 +89,8 @@ import {
   redoHistory,
 } from "./network/projects";
 import { DeviceEditor } from "./components/DeviceEditor";
+import { ProjectLibrary } from "./components/ProjectLibrary";
+import { moveProject } from "./network/projectLibrary";
 import { Modal } from "./components/Modal";
 import { SiteManager } from "./components/SiteManager";
 import { ProjectWizard } from "./components/ProjectWizard";
@@ -257,7 +258,7 @@ function safeName(name: string) {
   return name.replace(/[^a-zA-Z0-9._-]/g, "-") || "network-project";
 }
 function ensureVendors(project: Project) {
-  for (const node of project.topology.nodes) {
+  for (const node of [project.topology, ...(project.versions ?? []).map(version => version.snapshot.topology)].flatMap(topology => topology.nodes)) {
     if (!vendors[node.data.vendor]?.deviceKinds.includes(node.data.kind))
       throw new Error(
         `Profil inconnu : ${node.data.vendor}/${node.data.kind}.`,
@@ -291,6 +292,8 @@ function App() {
   }, []);
   const [projectDialog, setProjectDialog] = useState<"rename" | "delete" | null>(null);
   const [projectName, setProjectName] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryError, setLibraryError] = useState("");
   const [wizard, setWizard] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
@@ -341,6 +344,21 @@ function App() {
       }),
     );
   }
+  function blankProject(): Project {
+    return { id: crypto.randomUUID(), name: `${t("Projet")} 1`, topology: { nodes: [], edges: [] } };
+  }
+  function changeLibrary(update: (current: ProjectStore) => ProjectStore): boolean {
+    const next = update(store);
+    try {
+      localStorage.setItem(storeKey, serializeProjectStore(next));
+      setStore(next);
+      setLibraryError("");
+      return true;
+    } catch {
+      setLibraryError(language === "fr" ? "Stockage local insuffisant ou indisponible. Exportez vos projets avant de libérer de l’espace." : "Local storage is full or unavailable. Export your projects before freeing space.");
+      return false;
+    }
+  }
   async function importFile(file?: File) {
     if (!file) return;
     try {
@@ -364,9 +382,11 @@ function App() {
       case "new": newProject(); break;
       case "rename": setProjectName(active.name); setProjectDialog("rename"); break;
       case "duplicate":
-        setStore(current => duplicateProject(current, active.id, crypto.randomUUID(), `${active.name} (${language === "fr" ? "copie" : "copy"})`));
+        if (!changeLibrary(current => duplicateProject(current, active.id, crypto.randomUUID(), `${active.name} (${language === "fr" ? "copie" : "copy"})`)))
+          setError(language === "fr" ? "Impossible de dupliquer : stockage local insuffisant." : "Cannot duplicate: insufficient local storage.");
         break;
-      case "delete": setProjectDialog("delete"); break;
+      case "manage": setLibraryError(""); setLibraryOpen(true); break;
+      case "delete": setLibraryError(""); setProjectDialog("delete"); break;
       case "wizard": setWizard(true); break;
       case "quick": setQuickOpen(true); break;
       case "import": inputRef.current?.click(); break;
@@ -386,7 +406,7 @@ function App() {
           setProjectMenuOpen(false);
           setSearchOpen(false);
         }}>
-          {store.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {store.projects.map(p => <option key={p.id} value={p.id}>{p.folder ? `${p.folder} / ` : ""}{p.name}</option>)}
         </select>
       </label>
       <ProjectMenuActions availability={projectAvailability} run={runProjectAction}/>
@@ -448,6 +468,9 @@ function App() {
           {projectControls}
         </Modal>
       )}
+      {libraryOpen && <ProjectLibrary store={store} close={() => setLibraryOpen(false)} change={changeLibrary} error={libraryError}
+        open={id => { setStore(current => ({ ...current, activeProjectId: id })); setLibraryOpen(false); }}
+        blank={blankProject} backup={project => download(`${safeName(project.name)}.json`, exportProject(project))}/>}
       {projectDialog === "rename" && <Modal title={language === "fr" ? "Renommer le projet" : "Rename project"} close={() => setProjectDialog(null)}>
         <form className="project-management-form" onSubmit={event => {
           event.preventDefault();
@@ -461,16 +484,18 @@ function App() {
       </Modal>}
       {projectDialog === "delete" && <Modal title={language === "fr" ? "Supprimer le projet" : "Delete project"} close={() => setProjectDialog(null)}>
         <div className="project-management-form">
-          <p>{language === "fr" ? "Supprimer définitivement le projet local" : "Permanently delete local project"} <strong>{active.name}</strong> ?</p>
-          <p>{language === "fr" ? "Vous pouvez télécharger une sauvegarde JSON avant la suppression." : "You can download a JSON backup before deleting."}</p>
+          <p>{language === "fr" ? "Placer le projet local dans la corbeille" : "Move local project to trash"} <strong>{active.name}</strong> ?</p>
+          <p>{language === "fr" ? "Vous pourrez le restaurer depuis la bibliothèque de projets." : "You can restore it from the project library."}</p>
           <button className="secondary" onClick={() => download(`${safeName(active.name)}.json`, exportProject(active))}>{language === "fr" ? "Télécharger la sauvegarde" : "Download backup"}</button>
+          {libraryError && <p role="alert" className="library-error">{libraryError}</p>}
           <div className="project-management-buttons">
             <button className="secondary" onClick={() => setProjectDialog(null)}>{language === "fr" ? "Annuler" : "Cancel"}</button>
             <button className="danger" onClick={() => {
-              setStore(current => deleteProject(current, active.id, { id: crypto.randomUUID(), name: `${t("Projet")} 1`, topology: { nodes: [], edges: [] } }));
-              setError("");
-              setProjectDialog(null);
-            }}>{language === "fr" ? "Supprimer définitivement" : "Delete permanently"}</button>
+              if (changeLibrary(current => moveProject(current, active.id, "projects", "trash", blankProject()))) {
+                setError("");
+                setProjectDialog(null);
+              }
+            }}>{language === "fr" ? "Mettre à la corbeille" : "Move to trash"}</button>
           </div>
         </div>
       </Modal>}

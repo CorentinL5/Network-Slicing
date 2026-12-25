@@ -34,11 +34,15 @@ export type Topology = {
   siteLinks?: SiteLink[];
   physical?: PhysicalPlan;
 };
-export type Project = { id: string; name: string; topology: Topology; dossier?: DossierDetails };
+export type ProjectSnapshot = { name: string; topology: Topology; dossier?: DossierDetails };
+export type ProjectVersion = { id: string; label: string; createdAt: string; snapshot: ProjectSnapshot };
+export type Project = ProjectSnapshot & { id: string; folder?: string; versions?: ProjectVersion[] };
 export type ProjectStore = {
   version: 3;
   activeProjectId: string;
   projects: Project[];
+  archived?: Project[];
+  trash?: Project[];
 };
 export type History<T> = { past: T[]; present: T; future: T[] };
 
@@ -864,6 +868,41 @@ function dossierProperty(value: unknown): { dossier?: DossierDetails } {
   return dossier ? { dossier } : {};
 }
 
+function readProjectSnapshot(value: unknown): ProjectSnapshot {
+  if (!record(value) || !text(value.name) || !value.name.trim()) return fail();
+  return { name: value.name, topology: readTopology(value.topology), ...dossierProperty(value.dossier) };
+}
+
+function readStoredProject(value: unknown): Project {
+  if (!record(value) || !text(value.id) || !value.id) return fail();
+  const folder = text(value.folder) ? value.folder.trim().slice(0, 120) : "";
+  const versions: ProjectVersion[] = [];
+  if (value.versions !== undefined) {
+    if (!Array.isArray(value.versions)) return fail();
+    for (const version of value.versions) {
+      if (!record(version) || !text(version.id) || !version.id || !text(version.label) || !version.label.trim() ||
+          !text(version.createdAt) || !Number.isFinite(Date.parse(version.createdAt))) return fail();
+      versions.push({ id: version.id, label: version.label, createdAt: version.createdAt, snapshot: readProjectSnapshot(version.snapshot) });
+    }
+    if (new Set(versions.map(version => version.id)).size !== versions.length) return fail();
+  }
+  return { id: value.id, ...readProjectSnapshot(value), ...(folder ? { folder } : {}), ...(versions.length ? { versions } : {}) };
+}
+
+export function projectSnapshot(project: ProjectSnapshot): ProjectSnapshot {
+  return { name: project.name, topology: snapshotTopology(project.topology), ...dossierProperty(project.dossier) };
+}
+
+function storedProject(project: Project): Project {
+  return {
+    id: project.id, ...projectSnapshot(project),
+    ...(project.folder?.trim() ? { folder: project.folder.trim().slice(0, 120) } : {}),
+    ...(project.versions?.length ? { versions: project.versions.map(version => ({
+      id: version.id, label: version.label, createdAt: version.createdAt, snapshot: projectSnapshot(version.snapshot),
+    })) } : {}),
+  };
+}
+
 export function createProjectStore(
   topology: Topology,
   name = "Projet 1",
@@ -892,29 +931,15 @@ export function loadProjectStore(
         !value.projects.length
       )
         fail();
-      const projects: Project[] = value.projects.map((project: unknown) => {
-        if (
-          !record(project) ||
-          !text(project.id) ||
-          !project.id ||
-          !text(project.name) ||
-          !project.name.trim()
-        )
-          fail();
-        return {
-          id: project.id,
-          name: project.name,
-          topology: readTopology(project.topology),
-          ...dossierProperty(project.dossier),
-        };
-      });
-      if (
-        new Set(projects.map((project) => project.id)).size !==
-          projects.length ||
-        !projects.some((project) => project.id === value.activeProjectId)
-      )
-        fail();
-      return { version: 3, activeProjectId: value.activeProjectId, projects };
+      const projects = value.projects.map(readStoredProject);
+      if (value.archived !== undefined && !Array.isArray(value.archived) || value.trash !== undefined && !Array.isArray(value.trash)) return fail();
+      const archived = (value.archived ?? []).map(readStoredProject);
+      const trash = (value.trash ?? []).map(readStoredProject);
+      const all = [...projects, ...archived, ...trash];
+      if (new Set(all.map(project => project.id)).size !== all.length ||
+          !projects.some(project => project.id === value.activeProjectId)) fail();
+      return { version: 3, activeProjectId: value.activeProjectId, projects,
+        ...(archived.length ? { archived } : {}), ...(trash.length ? { trash } : {}) };
     } catch {
       /* Try the previous local format before using the example. */
     }
@@ -930,32 +955,22 @@ export function loadProjectStore(
 }
 
 export function serializeProjectStore(store: ProjectStore): string {
-  return JSON.stringify({
+  const serialized = JSON.stringify({
     version: 3,
     activeProjectId: store.activeProjectId,
-    projects: store.projects.map((project) => ({
-      id: project.id,
-      name: project.name,
-      topology: snapshotTopology(project.topology),
-      ...dossierProperty(project.dossier),
-    })),
+    projects: store.projects.map(storedProject),
+    ...(store.archived?.length ? { archived: store.archived.map(storedProject) } : {}),
+    ...(store.trash?.length ? { trash: store.trash.map(storedProject) } : {}),
   });
+  // Reject a store that could not be loaded again, before replacing the prior save.
+  parseProjectJson(serialized);
+  return serialized;
 }
 
 export function exportProject(project: Project): string {
-  return JSON.stringify(
-    {
-      version: 3,
-      project: {
-        id: project.id,
-        name: project.name,
-        topology: snapshotTopology(project.topology),
-        ...dossierProperty(project.dossier),
-      },
-    },
-    null,
-    2,
-  );
+  const value = { version: 3, project: storedProject(project) };
+  const pretty = JSON.stringify(value, null, 2);
+  return new TextEncoder().encode(pretty).byteLength <= MAX_PROJECT_BYTES ? pretty : JSON.stringify(value);
 }
 
 export function importProject(source: string): Project {
@@ -990,12 +1005,8 @@ export function importProject(source: string): Project {
     !project.name.trim()
   )
     return fail();
-  return {
-    id: project.id,
-    name: project.name.trim(),
-    topology: readTopology(project.topology),
-    ...dossierProperty(project.dossier),
-  };
+  const imported = readStoredProject(project);
+  return { ...imported, name: imported.name.trim() };
 }
 
 /** Import as a separate project when an ID already exists. */
@@ -1005,7 +1016,7 @@ export function addProject(
 ): ProjectStore {
   let id = project.id;
   let suffix = 2;
-  while (store.projects.some((existing) => existing.id === id))
+  while ([...store.projects, ...(store.archived ?? []), ...(store.trash ?? [])].some(existing => existing.id === id))
     id = `${project.id}-${suffix++}`;
   return {
     ...store,
