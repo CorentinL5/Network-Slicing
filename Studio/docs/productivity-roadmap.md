@@ -1,0 +1,27 @@
+# V7.3 — Productivité réseau
+
+## Objectif
+
+Faire gagner du temps pour un équipement seul et pour un projet multisite. La configuration doit rester lisible, vérifiable, reproductible et exportable pour un technicien.
+
+## Priorités et critères d'acceptation
+
+| Phase | Capacité | Critère |
+|---|---|---|
+| 1 | Configuration rapide d'un switch | Choisir le constructeur, le profil matériel, le nom, les VLAN et des groupes de ports. Générer immédiatement des CLI valides ou une erreur exploitable. Copier ou exporter sans créer de projet. |
+| 1 | Modèles réutilisables | Enregistrer des réglages structurés localement, les rouvrir, les modifier pour un autre équipement sans réécriture de commandes. |
+| 1 | Aperçu et vérification par équipement | Accéder aux scripts, contrôles et limitations depuis l'éditeur, sans devoir préparer tout le dossier. |
+| 1 | Switch non manageable | Dessiner une extension physique L2, expliquer le fonctionnement, modéliser le transit simple et produire un guide de câblage. |
+| 2 | Actions de configuration courantes | Ajouter DHCP, DNS, NTP, OSPF, NAT, VLAN, SSID, VPN site à site avec valeurs et dépendances explicites. Fournir l'aide à chaque étape. |
+| 2 | Modification précise | Étendre les changements ciblés, préconditions, différence avant/après, commandes de recette et retour arrière à partir d'une configuration de référence explicite. |
+| 3 | Réseaux multisites | Définir WAN multiples, routeur amont, pare-feu, VPN, redondance et SD-WAN par profil constructeur. Contrôler les chemins et les dépendances. |
+| 3 | Explications et simulation | Expliquer trajet du paquet, calcul de route, choix OSPF, résolution DNS et effet des politiques; documenter les limites de la simulation. |
+| 4 | Qualification professionnelle | Tests syntaxiques indépendants, essais de matériel, versions et cas de référence; partage, approbations et offre Pro à qualifier. |
+
+## Mesures
+
+Comparer la durée et les erreurs sur un même scénario (switch VLAN/trunk, routeur OSPF, modification de règle de pare-feu) entre préparation manuelle et Studio. Le premier objectif est une configuration de switch courante en moins d'une minute après familiarisation. Mesurer avec des techniciens, sans annoncer un gain avant les essais.
+
+## Sécurité
+
+Pas de connexion directe aux équipements. Les scripts sont des propositions contrôlées par profil et version. Une mise à jour réelle requiert une configuration observée, une sauvegarde et un accès de récupération; aucun mot de passe n'est sauvegardé dans les modèles. Les commandes de retour arrière doivent correspondre à un état connu.

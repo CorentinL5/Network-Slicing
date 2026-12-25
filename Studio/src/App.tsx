@@ -112,6 +112,7 @@ import { NetBoxExchange } from "./components/NetBoxExchange";
 import { ConnectionPicker } from "./components/ConnectionPicker";
 import { InventoryExport } from "./components/InventoryExport";
 import { LearningLabs } from "./components/LearningLabs";
+import { QuickSwitch } from "./components/QuickSwitch";
 
 const kinds = {
   switch: { name: "Switch L2", icon: Server, prefix: "SW" },
@@ -296,6 +297,7 @@ function App() {
     return () => query.removeEventListener("change", update);
   }, []);
   const [wizard, setWizard] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [netboxOpen, setNetboxOpen] = useState(false);
@@ -393,7 +395,8 @@ function App() {
         <FolderPlus size={17} />
         <span>{t("Nouveau")}</span>
       </button>
-      <button className="primary" onClick={() => setWizard(true)}>
+      <button className="primary" onClick={() => setQuickOpen(true)}><Code2 size={17}/><span>{t("Configuration rapide")}</span></button>
+      <button className="secondary" onClick={() => setWizard(true)}>
         <WandSparkles size={17} />
         <span>{t("Assistant")}</span>
       </button>
@@ -443,6 +446,7 @@ function App() {
           </div>
         </div>
         <div className="studio-header-actions">
+          {!mobile && <button className="primary" onClick={() => setQuickOpen(true)}><Code2 size={17}/>{t("Configuration rapide")}</button>}
           {!mobile && <button className="secondary" onClick={() => setWizard(true)}><WandSparkles size={17} />{t("Assistant")}</button>}
           <button className="secondary project-menu-button" aria-label={t("Menu du projet")} onClick={() => setProjectMenuOpen(true)}>
             <Menu size={21} />{!mobile && <span>{t("Projet")}</span>}
@@ -476,6 +480,14 @@ function App() {
       {projectMenuOpen && (
         <Modal title={t("Menu du projet")} close={() => setProjectMenuOpen(false)}>
           {projectControls}
+        </Modal>
+      )}
+      {quickOpen && (
+        <Modal title={t("Configuration rapide")} close={() => setQuickOpen(false)} wide>
+          <QuickSwitch onCreate={(project) => {
+            setStore(current => addProject(current, project));
+            setQuickOpen(false);
+          }}/>
         </Modal>
       )}
       {wizard && (

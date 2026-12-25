@@ -5,6 +5,7 @@ import type { Device } from "../network/model";
 import type { PlannedSubnet, Site } from "../network/projects";
 import { DeviceSettings } from "./DeviceSettings";
 import { TechnologyGuide } from "./TechnologyGuide";
+import { DeviceQuickPreview } from "./DeviceQuickPreview";
 import { verificationCommands } from "../network/verification";
 import {
   assessDeviceCompatibility,
@@ -29,8 +30,8 @@ export function DeviceEditor({
   change: (patch: Partial<Device>) => void;
   onRemove: () => void;
 }) {
-  const { t } = useLanguage();
-  const [tab, setTab] = useState<"settings" | "guide" | "verify">("settings"),
+  const { t, language } = useLanguage();
+  const [tab, setTab] = useState<"settings" | "guide" | "verify" | "preview">("settings"),
     [mode, setMode] = useState<"guided" | "advanced">("guided");
   const compatibility = assessDeviceCompatibility(device, vendors);
   return (
@@ -51,7 +52,12 @@ export function DeviceEditor({
           onClick={() => setTab("verify")}
         >
           <ClipboardCheck size={16} />{t("Vérifier")}</button>
+        <button
+          className={tab === "preview" ? "active" : ""}
+          onClick={() => setTab("preview")}
+        >{language === "en" ? "Preview" : "Aperçu"}</button>
       </div>
+      {tab === "preview" && <DeviceQuickPreview device={device} />}
       {tab === "settings" && (
         <>
           <div className="tab-bar mode-bar">
@@ -89,13 +95,21 @@ export function DeviceEditor({
               />
             </label>
           </div>
-          <DeviceSettings
+          {device.vendor === "generic-unmanaged" ? (
+            <div className="settings-grid">
+              <label>{language === "en" ? "Device name" : "Nom de l’équipement"}<input
+                value={device.hostname}
+                onChange={(e) => change({ hostname: e.target.value })}
+              /></label>
+              <button onClick={onRemove}>{language === "en" ? "Remove device" : "Supprimer l’équipement"}</button>
+            </div>
+          ) : <DeviceSettings
             device={device}
             plan={plan}
             occupied={occupied}
             change={change}
             onRemove={onRemove}
-          />
+          />}
         </>
       )}
       {tab === "guide" && <TechnologyGuide device={device} />}

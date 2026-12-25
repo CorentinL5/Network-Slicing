@@ -55,6 +55,13 @@ const declarations: Record<
   string,
   Partial<Record<DeviceKind, CapabilityDeclaration>>
 > = {
+  "generic-unmanaged": {
+    switch: {
+      output: "guide",
+      features: {},
+      note: "Profil matériel générique sans interface de gestion. Le modèle logique transmet les trames sans modifier leur marquage. Vérifiez la fiche du matériel, notamment pour les trames marquées et leur taille.",
+    },
+  },
   huawei: {
     switch: {
       output: "cli",

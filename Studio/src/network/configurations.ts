@@ -90,7 +90,9 @@ export function prepareDeployment(topology: Topology) {
     const compatibility = assessDeviceCompatibility(data, vendors);
     const prerequisites = [
       "Identifier les interfaces réelles et prévoir un accès de récupération.",
-      ...(data.kind === "switch" ? ["Identifier les liaisons montantes et les VLAN attendus."] : []),
+      ...(data.vendor === "generic-unmanaged"
+        ? ["Vérifier l’alimentation et le plan de câblage. Ce switch ne configure pas les VLAN."]
+        : data.kind === "switch" ? ["Identifier les liaisons montantes et les VLAN attendus."] : []),
       ...(data.kind === "router" || data.kind === "firewall"
         ? ["Préparer les réseaux raccordés et obtenir les paramètres WAN réels."] : []),
       ...(data.kind === "server" || data.kind === "nas"
@@ -194,7 +196,7 @@ export function createConfigurationFiles(
     preparation.devices.map((entry, index) => {
       const config = entry.configuration!;
       const output = entry.device.kind === "pc" ? "Guide poste client" :
-        entry.compatibility.profile?.output === "guide" ? "Guide contrôleur" : "Configuration à qualifier";
+        entry.compatibility.profile?.output === "guide" ? "Guide pratique" : "Configuration à qualifier";
       return [
         `### ${index + 1}. ${entry.device.hostname} — ${entry.site}`,
         `- Phase : ${entry.stage ?? "à arbitrer"}`,

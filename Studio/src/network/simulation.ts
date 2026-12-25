@@ -39,6 +39,8 @@ export interface SimulationResult {
 }
 const switching = (device: Device) =>
   device.kind === "switch" || device.kind === "ap";
+const unmanaged = (device: Device) =>
+  device.kind === "switch" && device.vendor === "generic-unmanaged";
 const routing = (device: Device) =>
   device.kind === "router" || device.kind === "firewall";
 const tags = (port: Port) =>
@@ -134,6 +136,14 @@ function linkPath(
       )
         return path;
       if (!switching(device.data)) continue;
+      if (unmanaged(device.data)) {
+        // The logical bridge preserves the frame tag without VLAN configuration.
+        for (const next of device.data.ports) {
+          if (next.enabled && next.name !== port.name)
+            queue.push({ node: id, port: next.name, tag: state.tag, path });
+        }
+        continue;
+      }
       const vlan = ingress(port, state.tag);
       if (vlan === undefined) continue;
       if (vlan !== 1 && !device.data.vlans.some((v) => v.id === vlan)) continue;
@@ -319,6 +329,8 @@ export function diagnose(topology: Topology): Diagnostic[] {
     if (
       switching(a.data) &&
       switching(b.data) &&
+      !unmanaged(a.data) &&
+      !unmanaged(b.data) &&
       p.mode === "access" &&
       q.mode === "access" &&
       p.vlan !== q.vlan

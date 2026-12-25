@@ -1,5 +1,11 @@
 import type { Device } from "./model.ts";
 export function verificationCommands(device: Device): string[] {
+  if (device.vendor === "generic-unmanaged" && device.kind === "switch")
+    return [
+      "Vérifier l’alimentation et les voyants de liaison.",
+      "Comparer les câbles au plan de câblage. Éviter les boucles.",
+      "Tester la connectivité autorisée entre les équipements raccordés.",
+    ];
   const common = [
     "Vérifier le câblage, les adresses et la passerelle.",
     "Tester la connectivité vers les seules destinations autorisées.",

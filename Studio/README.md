@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.2)
+# Network Studio v7 (0.7.3)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -60,6 +60,14 @@ Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directemen
 Aucune connexion directe aux appareils n’est effectuée. Les configurations peuvent être exportées pour le laboratoire ou pour une intervention préparée avec des essais déclarés. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
 
 ## Architecture
+
+### V7.3 — Productivité pour les interventions courantes
+
+- Configuration rapide d’un switch neuf ou réinitialisé (Cisco, Huawei, H3C, Aruba, Juniper et Alcatel). VLAN, plages de ports access/trunk, aperçu en direct, copie, export, commandes de vérification et création facultative d’un projet.
+- Modèles de configuration structurés réutilisables et enregistrés localement. Validation des conflits de ports et des références VLAN.
+- Aperçu des configurations et contrôles par équipement, avec blocage des erreurs de conception locales et accès au dossier complet pour les contrôles du réseau.
+- Switch générique non manageable 5 ou 8 ports : guide d’installation et pont L2 transparent logique. Vérifier les trames marquées et protections sur le matériel cible.
+- [Plan de productivité et critères d’acceptation](docs/productivity-roadmap.md).
 
 ### V7.2 — Espace de travail, formation et dossiers clients
 

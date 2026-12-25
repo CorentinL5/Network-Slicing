@@ -1,4 +1,5 @@
 export const v7Messages: Record<string, readonly [string]> = {
+  "Configuration rapide": ["Quick configuration"],
   "Exercices pratiques": ["Practice exercises"],
   "Inventaire et exports CSV": ["Inventory and CSV exports"],
   "Plan d’adressage (VLSM)": ["Address plan (VLSM)"],
