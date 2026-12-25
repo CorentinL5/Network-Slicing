@@ -42,6 +42,8 @@ import {
   WandSparkles,
   Cloud,
   FileText,
+  Menu,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   prepareDeployment,
@@ -106,6 +108,7 @@ import { LabExchange } from "./components/LabExchange";
 import { Ipv6Planner } from "./components/Ipv6Planner";
 import { MaterialBudget } from "./components/MaterialBudget";
 import { NetBoxExchange } from "./components/NetBoxExchange";
+import { ConnectionPicker } from "./components/ConnectionPicker";
 
 const kinds = {
   switch: { name: "Switch L2", icon: Server, prefix: "SW" },
@@ -280,6 +283,14 @@ function App() {
     [error, setError] = useState(""),
     [storageError, setStorageError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [mobile, setMobile] = useState(() => matchMedia("(max-width: 700px)").matches);
+  const [mobileProjectOpen, setMobileProjectOpen] = useState(false);
+  useEffect(() => {
+    const query = matchMedia("(max-width: 700px)");
+    const update = () => { setMobile(query.matches); setMobileProjectOpen(false); };
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   const [wizard, setWizard] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -344,6 +355,76 @@ function App() {
       if (inputRef.current) inputRef.current.value = "";
     }
   }
+  const projectControls = (
+    <div className={mobile ? "project-controls mobile-project-actions" : "project-controls"} onClick={(event) => {
+      if (mobile && (event.target as Element).closest("button")) setMobileProjectOpen(false);
+    }}>
+      <LanguageSelector />
+      <label className="sr-only" htmlFor="projects">
+        {t("Projet actif")}
+      </label>
+      <select
+        id="projects"
+        value={active.id}
+        onChange={(e) => {
+          setStore((current) => ({
+            ...current,
+            activeProjectId: e.target.value,
+          }));
+          setError("");
+          setMobileProjectOpen(false);
+        }}
+      >
+        {store.projects.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      <button
+        className="secondary"
+        onClick={newProject}
+        title={t("Nouveau projet")}
+      >
+        <FolderPlus size={17} />
+        <span>{t("Nouveau")}</span>
+      </button>
+      <button className="primary" onClick={() => setWizard(true)}>
+        <WandSparkles size={17} />
+        <span>{t("Assistant")}</span>
+      </button>
+      <button
+        className="secondary"
+        onClick={() => inputRef.current?.click()}
+      >
+        <Upload size={17} />
+        <span>{t("Importer")}</span>
+      </button>
+
+      <button
+        className="secondary"
+        onClick={() =>
+          download(`${safeName(active.name)}.json`, exportProject(active))
+        }
+      >
+        <Download size={17} />
+        <span>{t("Exporter")}</span>
+      </button>
+      <button className="secondary" onClick={() => setNetboxOpen(true)}>
+        <Network size={17} /> <span>NetBox</span>
+      </button>
+      {cloudConfigured && (
+        <button className="secondary" onClick={() => setCloudOpen(true)}>
+          <Cloud size={17} />
+          <span>{t("Cloud")}</span>
+        </button>
+      )}
+      <button className="secondary" onClick={() => setReportOpen(true)}>
+        <FileText size={17} />
+        <span>{t("Dossier PDF")}</span>
+      </button>
+    </div>
+  );
   return (
     <div className="studio">
       <header className="topbar">
@@ -356,77 +437,18 @@ function App() {
             <small>{t("Conception réseau")}</small>
           </div>
         </div>
-        <div className="project-controls">
-          <LanguageSelector />
-          <label className="sr-only" htmlFor="projects">
-            {t("Projet actif")}
-          </label>
-          <select
-            id="projects"
-            value={active.id}
-            onChange={(e) => {
-              setStore((current) => ({
-                ...current,
-                activeProjectId: e.target.value,
-              }));
-              setError("");
-            }}
-          >
-            {store.projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <button
-            className="secondary"
-            onClick={newProject}
-            title={t("Nouveau projet")}
-          >
-            <FolderPlus size={17} />
-            <span>{t("Nouveau")}</span>
+        {mobile ? (
+          <button className="secondary mobile-menu-button" aria-label={t("Menu du projet")} onClick={() => setMobileProjectOpen(true)}>
+            <Menu size={23} />
           </button>
-          <button className="primary" onClick={() => setWizard(true)}>
-            <WandSparkles size={17} />
-            <span>{t("Assistant")}</span>
-          </button>
-          <button
-            className="secondary"
-            onClick={() => inputRef.current?.click()}
-          >
-            <Upload size={17} />
-            <span>{t("Importer")}</span>
-          </button>
-          <input
+        ) : projectControls}
+        <input
             ref={inputRef}
             type="file"
             accept=".json,application/json"
             hidden
             onChange={(e) => void importFile(e.target.files?.[0])}
           />
-          <button
-            className="secondary"
-            onClick={() =>
-              download(`${safeName(active.name)}.json`, exportProject(active))
-            }
-          >
-            <Download size={17} />
-            <span>{t("Exporter")}</span>
-          </button>
-          <button className="secondary" onClick={() => setNetboxOpen(true)}>
-            <Network size={17} /> <span>NetBox</span>
-          </button>
-          {cloudConfigured && (
-            <button className="secondary" onClick={() => setCloudOpen(true)}>
-              <Cloud size={17} />
-              <span>{t("Cloud")}</span>
-            </button>
-          )}
-          <button className="secondary" onClick={() => setReportOpen(true)}>
-            <FileText size={17} />
-            <span>{t("Dossier PDF")}</span>
-          </button>
-        </div>
       </header>
       {error && (
         <div className="error" role="alert">
@@ -439,10 +461,16 @@ function App() {
       <Workspace
         key={active.id}
         project={active}
+        mobile={mobile}
         saved={!storageError}
         onSave={(topology) => updateProject(active.id, { topology })}
         onRename={(name) => updateProject(active.id, { name })}
       />
+      {mobile && mobileProjectOpen && (
+        <Modal title={t("Menu du projet")} close={() => setMobileProjectOpen(false)}>
+          {projectControls}
+        </Modal>
+      )}
       {wizard && (
         <Modal
           title={t("Créer mon réseau avec l’assistant")}
@@ -495,16 +523,19 @@ function App() {
 }
 function Workspace({
   project,
+  mobile,
   saved,
   onSave,
   onRename,
 }: {
   project: Project;
+  mobile: boolean;
   saved: boolean;
   onSave: (topology: Topology) => void;
   onRename: (name: string) => void;
 }) {
   const { t } = useLanguage();
+  const [mobilePanel, setMobilePanel] = useState<"catalog" | "tools" | "connect" | null>(null);
   const [topology, setTopology] = useState(project.topology),
     ref = useRef(project.topology),
     [history, setHistory] = useState(() =>
@@ -562,6 +593,10 @@ function Workspace({
     [baseline, setBaseline] = useState<SimulationResult | null>(null),
     [simulation, setSimulation] = useState<SimulationResult | null>(null);
   const instance = useRef<ReactFlowInstance<NetworkNode, Edge> | null>(null);
+  useEffect(() => {
+    const fit = window.setTimeout(() => void instance.current?.fitView({ padding: 0.15 }), 100);
+    return () => window.clearTimeout(fit);
+  }, [mobile]);
   const selected = topology.nodes.find((n) => n.id === selectedId);
   const { nodes, edges } = topology;
   const sites = sitesOf(topology);
@@ -936,103 +971,245 @@ function Workspace({
     deletable: false,
     style: { stroke: "#7b66b2", strokeDasharray: "8 5", strokeWidth: 3 },
   }));
+  const catalog = (
+    <aside className={mobile ? "mobile-catalog" : "catalog"}>
+      <div className="panel-heading">
+        <h2>{t("Équipements")}</h2>
+        <span className="muted">{t("Catalogue multiconstructeur")}</span>
+      </div>
+      <div className="catalog-filter">
+        <label>
+          {t("Constructeur")}
+          <select
+            value={vendorFilter}
+            onChange={(e) => setVendorFilter(e.target.value)}
+          >
+            <option value="all">{t("Tous")}</option>
+            {Object.values(vendors).map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="search-box">
+          <Search size={15} />
+          <input
+            aria-label={t("Rechercher équipement")}
+            placeholder={t("Rechercher")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+      {visibleVendors.map((vendor) => (
+        <div key={vendor.id}>
+          <div className="vendor-label">
+            <span className="green-dot" />
+            {vendor.name}
+          </div>
+          <div className="catalog-list">
+            {[
+              ...vendor.deviceKinds.map((kind) => ({
+                kind,
+                id: undefined as string | undefined,
+                name: t(kinds[kind].name),
+              })),
+              ...(vendor.profiles ?? []),
+            ]
+              .filter((profile) =>
+                `${profile.name} ${vendor.name}`
+                  .toLowerCase()
+                  .includes(search.toLowerCase()),
+              )
+              .map((profile) => {
+                const { kind, id } = profile;
+                const Icon = kinds[kind].icon;
+                return (
+                  <button
+                    className="catalog-item"
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(
+                        "application/network-device",
+                        JSON.stringify({
+                          kind,
+                          vendor: vendor.id,
+                          profile: id,
+                        }),
+                      );
+                      e.dataTransfer.effectAllowed = "copy";
+                    }}
+                    key={id ?? kind}
+                    onClick={() => {
+                      setMobilePanel(null);
+                      addDevice(kind, vendor.id, undefined, id);
+                    }}
+                  >
+                    <span className={`device-icon ${kind}`}>
+                      <Icon size={21} />
+                    </span>
+                    <span>
+                      {profile.name}
+                      <small>{vendor.name}</small>
+                    </span>
+                    <Plus size={16} />
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      ))}
+      <div className="catalog-help">
+        <Cable size={17} />
+        <p>
+          {t("Ajoutez ou glissez un équipement, puis reliez deux ports libres.")}
+        </p>
+      </div>
+    </aside>
+  );
+  const siteSelector = (
+    <label className="site-select">
+      <span className="sr-only">{t("Vue du site")}</span>
+      <select
+        aria-label={t("Vue du site")}
+        value={visibleSite}
+        onChange={(e) => {
+          setSiteFilter(e.target.value);
+          setSelectedId(null);
+          setTimeout(
+            () => void instance.current?.fitView({ padding: 0.15 }),
+            50,
+          );
+        }}
+      >
+        <option value="all">{t("Tous les sites")}</option>
+        {sites.map((site) => (
+          <option key={site.id} value={site.id}>
+            {site.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const historyButtons = (
+    <>
+      <button
+        className="secondary"
+        title={t("Annuler")}
+        aria-label={t("Annuler modification")}
+        disabled={!history.past.length}
+        onClick={() => restore("undo")}
+      >
+        <Undo2 size={17} />
+      </button>
+      <button
+        className="secondary"
+        title={t("Rétablir")}
+        aria-label={t("Rétablir modification")}
+        disabled={!history.future.length}
+        onClick={() => restore("redo")}
+      >
+        <Redo2 size={17} />
+      </button>
+    </>
+  );
+  const toolButtons = (
+    <>
+      <button className="secondary" onClick={() => showPanel("sites")}>
+        <MapPin size={17} />
+        <span>{t("Sites")}</span>
+      </button>
+      <button className="secondary" onClick={() => showPanel("guide")}>
+        <BookOpen size={17} />
+        <span>{t("Guide")}</span>
+      </button>
+      <button className="secondary" onClick={() => showPanel("security")}>
+        <ShieldCheck size={17} />
+        <span>{t("Sécurité")}</span>
+        {auditCount > 0 && <b className="issue-count">{auditCount}</b>}
+      </button>
+      <button className="secondary" onClick={() => showPanel("change")}>
+        <FileText size={17} />
+        <span>{t("Modifier l’existant")}</span>
+      </button>
+      <button
+        className="secondary"
+        onClick={() => {
+          save(layoutTopology(ref.current));
+          setTimeout(
+            () => void instance.current?.fitView({ padding: 0.15 }),
+            50,
+          );
+        }}
+      >
+        <LayoutGrid size={17} />
+        <span>{t("Organiser")}</span>
+      </button>
+      <button
+        className="secondary"
+        onClick={() => {
+          setPlan(topology.plan ?? []);
+          open("plan");
+        }}
+      >
+        <Layers size={17} />
+        <span>{t("VLSM")}</span>
+      </button>
+      <button
+        className="secondary"
+        onClick={() => {
+          open(null);
+          setPanel("ipam");
+        }}
+      >
+        <Layers size={17} />
+        <span>{t("IPAM")}</span>
+      </button>
+      <button
+        className="secondary"
+        onClick={() => {
+          open(null);
+          setPanel("physical");
+        }}
+      >
+        <Server size={17} />
+        <span>{t("Baies")}</span>
+      </button>
+      <button
+        className="secondary"
+        onClick={() => {
+          open(null);
+          setPanel("monitor");
+        }}
+      >
+        <Activity size={17} />
+        <span>{t("Supervision")}</span>
+      </button>
+      <button className="secondary" onClick={() => open("simulation")}>
+        <Activity size={17} />
+        <span>{t("Simuler")}</span>
+        {issues.length > 0 && (
+          <b className="issue-count">{issues.length}</b>
+        )}
+      </button>
+      <button className="secondary" onClick={() => showPanel("design-tools")}>
+        <Layers size={17} />
+        <span>{t("Outils de conception")}</span>
+      </button>
+    </>
+  );
+  const prepareButton = (
+    <button className="primary generate" onClick={reviewDeployment}>
+      <Code2 size={18} />
+      <span>{t("Vérifier et préparer")}</span>
+    </button>
+  );
   return (
     <>
       <div className="workspace workspace-popup">
-        <aside className="catalog">
-          <div className="panel-heading">
-            <h2>{t("Équipements")}</h2>
-            <span className="muted">{t("Catalogue multiconstructeur")}</span>
-          </div>
-          <div className="catalog-filter">
-            <label>
-              {t("Constructeur")}
-              <select
-                value={vendorFilter}
-                onChange={(e) => setVendorFilter(e.target.value)}
-              >
-                <option value="all">{t("Tous")}</option>
-                {Object.values(vendors).map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="search-box">
-              <Search size={15} />
-              <input
-                aria-label={t("Rechercher équipement")}
-                placeholder={t("Rechercher")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-          </div>
-          {visibleVendors.map((vendor) => (
-            <div key={vendor.id}>
-              <div className="vendor-label">
-                <span className="green-dot" />
-                {vendor.name}
-              </div>
-              <div className="catalog-list">
-                {[
-                  ...vendor.deviceKinds.map((kind) => ({
-                    kind,
-                    id: undefined as string | undefined,
-                    name: t(kinds[kind].name),
-                  })),
-                  ...(vendor.profiles ?? []),
-                ]
-                  .filter((profile) =>
-                    `${profile.name} ${vendor.name}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                  )
-                  .map((profile) => {
-                    const { kind, id } = profile;
-                    const Icon = kinds[kind].icon;
-                    return (
-                      <button
-                        className="catalog-item"
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData(
-                            "application/network-device",
-                            JSON.stringify({
-                              kind,
-                              vendor: vendor.id,
-                              profile: id,
-                            }),
-                          );
-                          e.dataTransfer.effectAllowed = "copy";
-                        }}
-                        key={id ?? kind}
-                        onClick={() =>
-                          addDevice(kind, vendor.id, undefined, id)
-                        }
-                      >
-                        <span className={`device-icon ${kind}`}>
-                          <Icon size={21} />
-                        </span>
-                        <span>
-                          {profile.name}
-                          <small>{vendor.name}</small>
-                        </span>
-                        <Plus size={16} />
-                      </button>
-                    );
-                  })}
-              </div>
-            </div>
-          ))}
-          <div className="catalog-help">
-            <Cable size={17} />
-            <p>
-              {t("Ajoutez ou glissez un équipement, puis reliez deux ports libres.")}
-            </p>
-          </div>
-        </aside>
+        {!mobile && catalog}
+
         <main className="canvas">
           <div className="canvas-header">
             <div className="project-heading">
@@ -1055,133 +1232,19 @@ function Workspace({
               {saved ? t("Sauvegarde locale") : t("Stockage indisponible")}
             </span>
           </div>
-          <div className="canvas-tools">
-            <label className="site-select">
-              <span className="sr-only">{t("Vue du site")}</span>
-              <select
-                aria-label={t("Vue du site")}
-                value={visibleSite}
-                onChange={(e) => {
-                  setSiteFilter(e.target.value);
-                  setSelectedId(null);
-                  setTimeout(
-                    () => void instance.current?.fitView({ padding: 0.15 }),
-                    50,
-                  );
-                }}
-              >
-                <option value="all">{t("Tous les sites")}</option>
-                {sites.map((site) => (
-                  <option key={site.id} value={site.id}>
-                    {site.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="secondary" onClick={() => showPanel("sites")}>
-              <MapPin size={17} />
-              <span>{t("Sites")}</span>
-            </button>
-            <button className="secondary" onClick={() => showPanel("guide")}>
-              <BookOpen size={17} />
-              <span>{t("Guide")}</span>
-            </button>
-            <button className="secondary" onClick={() => showPanel("security")}>
-              <ShieldCheck size={17} />
-              <span>{t("Sécurité")}</span>
-              {auditCount > 0 && <b className="issue-count">{auditCount}</b>}
-            </button>
-            <button className="secondary" onClick={() => showPanel("change")}>
-              <FileText size={17} />
-              <span>{t("Modifier l’existant")}</span>
-            </button>
-            <button
-              className="secondary"
-              title={t("Annuler")}
-              aria-label={t("Annuler modification")}
-              disabled={!history.past.length}
-              onClick={() => restore("undo")}
-            >
-              <Undo2 size={17} />
-            </button>
-            <button
-              className="secondary"
-              title={t("Rétablir")}
-              aria-label={t("Rétablir modification")}
-              disabled={!history.future.length}
-              onClick={() => restore("redo")}
-            >
-              <Redo2 size={17} />
-            </button>
-            <button
-              className="secondary"
-              onClick={() => {
-                save(layoutTopology(ref.current));
-                setTimeout(
-                  () => void instance.current?.fitView({ padding: 0.15 }),
-                  50,
-                );
-              }}
-            >
-              <LayoutGrid size={17} />
-              <span>{t("Organiser")}</span>
-            </button>
-            <button
-              className="secondary"
-              onClick={() => {
-                setPlan(topology.plan ?? []);
-                open("plan");
-              }}
-            >
-              <Layers size={17} />
-              <span>{t("VLSM")}</span>
-            </button>
-            <button
-              className="secondary"
-              onClick={() => {
-                open(null);
-                setPanel("ipam");
-              }}
-            >
-              <Layers size={17} />
-              <span>{t("IPAM")}</span>
-            </button>
-            <button
-              className="secondary"
-              onClick={() => {
-                open(null);
-                setPanel("physical");
-              }}
-            >
-              <Server size={17} />
-              <span>{t("Baies")}</span>
-            </button>
-            <button
-              className="secondary"
-              onClick={() => {
-                open(null);
-                setPanel("monitor");
-              }}
-            >
-              <Activity size={17} />
-              <span>{t("Supervision")}</span>
-            </button>
-            <button className="secondary" onClick={() => open("simulation")}>
-              <Activity size={17} />
-              <span>{t("Simuler")}</span>
-              {issues.length > 0 && (
-                <b className="issue-count">{issues.length}</b>
-              )}
-            </button>
-            <button className="secondary" onClick={() => showPanel("design-tools")}>
-              <Layers size={17} />
-              <span>{t("Outils de conception")}</span>
-            </button>
-            <button className="primary generate" onClick={reviewDeployment}>
-              <Code2 size={18} />
-              <span>{t("Vérifier et préparer")}</span>
-            </button>
-          </div>
+          {mobile ? (
+            <div className="mobile-canvas-tools">
+              {siteSelector}
+              <div className="mobile-history">{historyButtons}</div>
+            </div>
+          ) : (
+            <div className="canvas-tools">
+              {siteSelector}
+              {historyButtons}
+              {toolButtons}
+              {prepareButton}
+            </div>
+          )}
           <div
             className="flow"
             onDragOver={(e) => {
@@ -1231,8 +1294,34 @@ function Workspace({
               </button>
             </div>
           )}
+          {mobile && (
+            <nav className="mobile-workspace-nav" aria-label={t("Actions du réseau")}>
+              <button onClick={() => setMobilePanel("catalog")}><Plus size={22} /><span>{t("Ajouter")}</span></button>
+              <button onClick={() => setMobilePanel("connect")} disabled={nodes.length < 2}><Cable size={22} /><span>{t("Relier")}</span></button>
+              <button onClick={() => setMobilePanel("tools")}><SlidersHorizontal size={22} /><span>{t("Outils")}</span>{auditCount > 0 && <b className="mobile-nav-badge">{auditCount}</b>}</button>
+              <button className="mobile-prepare" onClick={reviewDeployment}><Code2 size={22} /><span>{t("Préparer")}</span></button>
+            </nav>
+          )}
         </main>
       </div>
+      {mobile && mobilePanel === "catalog" && (
+        <Modal title={t("Ajouter un équipement")} close={() => setMobilePanel(null)}>{catalog}</Modal>
+      )}
+      {mobile && mobilePanel === "tools" && (
+        <Modal title={t("Outils du réseau")} close={() => setMobilePanel(null)}>
+          <div className="mobile-tool-actions" onClick={(event) => {
+            if ((event.target as Element).closest("button")) setMobilePanel(null);
+          }}>{toolButtons}</div>
+        </Modal>
+      )}
+      {mobile && mobilePanel === "connect" && (
+        <Modal title={t("Relier deux équipements")} close={() => setMobilePanel(null)}>
+          <ConnectionPicker nodes={nodes.filter(node => visible(node.id))} edges={edges} onConnect={(connection) => {
+            connect(connection);
+            setMobilePanel(null);
+          }} />
+        </Modal>
+      )}
       {panel === "device" && selected && (
         <Modal
           title={`Configurer ${selected.data.hostname}`}

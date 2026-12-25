@@ -44,6 +44,10 @@ self.addEventListener("fetch", event => {
   if (url.origin !== new URL(scope).origin || url.search || url.hash) return;
   const key = request.mode === "navigate" && url.href === scope ? new URL("index.html", scope).href : url.href;
   if (!allowed.has(key)) return;
+  if (request.mode === "navigate") {
+    event.respondWith(fetch(request).catch(async () => (await (await caches.open(cacheName)).match(key)) || Response.error()));
+    return;
+  }
   event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(key)) || fetch(request)));
 });
 `;

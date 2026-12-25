@@ -1517,3 +1517,66 @@ th {
 .ipv6-planner { display: grid; gap: 8px; }
 
 .netbox-exchange fieldset { display: grid; gap: 8px; padding: 10px; margin: 10px 0; border: 1px solid #d5e0ec; border-radius: 8px; }
+
+/* Mobile keeps the topology on screen, with secondary actions in dialogs. */
+.connection-picker { display: grid; gap: 12px; }
+.connection-picker label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+.connection-picker p { line-height: 1.5; font-size: 14px; }
+
+@media (max-width: 700px) {
+  .studio { height: 100dvh; min-height: 0; overflow: hidden; }
+  .topbar { flex-wrap: nowrap; flex-shrink: 0; padding: 8px 12px; gap: 8px; }
+  .topbar .brand { gap: 8px; min-width: 0; }
+  .topbar .brand-mark { padding: 7px; border-radius: 8px; }
+  .topbar .brand strong { font-size: 16px; }
+  .topbar .brand small { display: none; }
+  .mobile-menu-button { min-width: 44px; min-height: 44px; padding: 8px; }
+  .workspace.workspace-popup { flex: 1; min-height: 0; overflow: hidden; }
+  .workspace-popup .canvas { height: auto; min-height: 0; flex: 1; overflow: hidden; }
+  .canvas-header { padding: 8px 12px; flex-shrink: 0; }
+  .project-heading { flex: 1; min-width: 0; }
+  .project-heading input { max-width: 100%; font-size: 16px; }
+  .canvas-header p { font-size: 11px; margin-top: 3px; }
+  .saved { font-size: 10px; text-align: right; max-width: 88px; }
+  .mobile-canvas-tools {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 5px 12px; gap: 8px; border-bottom: 1px solid #dfe6ef; background: #fff;
+    flex-shrink: 0;
+  }
+  .mobile-canvas-tools .site-select { min-width: 0; flex: 1; }
+  .mobile-canvas-tools .site-select select { width: 100%; max-width: 220px; min-height: 40px; }
+  .mobile-history { display: flex; gap: 5px; }
+  .mobile-history button { min-height: 40px; min-width: 42px; padding: 7px; }
+  .canvas .flow { flex: 1 1 0; min-height: 0; }
+  .mobile-workspace-nav {
+    flex-shrink: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px; padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+    border-top: 1px solid #dfe6ef; background: #fff;
+  }
+  .mobile-workspace-nav button {
+    display: flex; position: relative; flex-direction: column; align-items: center; justify-content: center;
+    gap: 4px; min-height: 54px; padding: 5px 2px; border: 0; border-radius: 8px;
+    background: #fff; color: #355674; font-size: 11px; font-weight: 650;
+  }
+  .mobile-workspace-nav button.mobile-prepare { background: #2165ad; color: #fff; }
+  .mobile-nav-badge { position: absolute; top: 3px; right: 12px; background: #b94b38; color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 10px; }
+  .studio footer { display: none; }
+  .mobile-project-actions, .mobile-tool-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .mobile-project-actions .language-selector, .mobile-project-actions > select { grid-column: 1 / -1; width: 100%; }
+  .mobile-project-actions .language-selector { justify-content: space-between; }
+  .mobile-project-actions .language-selector select { flex: 0 1 60%; }
+  .mobile-project-actions button, .mobile-tool-actions button {
+    justify-content: flex-start; min-height: 48px; padding: 10px; font-size: 13px;
+    white-space: normal; text-align: left;
+  }
+  .mobile-catalog .panel-heading { display: none; }
+  .mobile-catalog .catalog-filter { display: grid; grid-template-columns: 1fr; padding: 10px 0; }
+  .mobile-catalog .catalog-list { display: grid; grid-template-columns: 1fr; overflow: visible; padding: 0; gap: 8px; }
+  .mobile-catalog .catalog-item { font-size: 14px; min-height: 56px; padding: 10px; }
+  .mobile-catalog .catalog-item small, .mobile-catalog .catalog-item > svg { display: block; }
+  .mobile-catalog .device-icon { width: 37px; height: 37px; }
+  .mobile-catalog .vendor-label { display: flex; margin: 12px 0 8px; }
+  .mobile-catalog .catalog-help { display: none; }
+  .mobile-tool-actions .issue-count { display: inline-flex; }
+  .studio-dialog { margin: auto; }
+}
