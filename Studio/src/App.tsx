@@ -76,6 +76,8 @@ import {
   type ProjectStore,
   type PlannedSubnet,
   addProject,
+  deleteProject,
+  duplicateProject,
   createHistory,
   loadProjectStore,
   serializeProjectStore,
@@ -287,6 +289,8 @@ function App() {
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
+  const [projectDialog, setProjectDialog] = useState<"rename" | "delete" | null>(null);
+  const [projectName, setProjectName] = useState("");
   const [wizard, setWizard] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
@@ -358,6 +362,11 @@ function App() {
     setSearchOpen(false);
     switch (id) {
       case "new": newProject(); break;
+      case "rename": setProjectName(active.name); setProjectDialog("rename"); break;
+      case "duplicate":
+        setStore(current => duplicateProject(current, active.id, crypto.randomUUID(), `${active.name} (${language === "fr" ? "copie" : "copy"})`));
+        break;
+      case "delete": setProjectDialog("delete"); break;
       case "wizard": setWizard(true); break;
       case "quick": setQuickOpen(true); break;
       case "import": inputRef.current?.click(); break;
@@ -439,6 +448,32 @@ function App() {
           {projectControls}
         </Modal>
       )}
+      {projectDialog === "rename" && <Modal title={language === "fr" ? "Renommer le projet" : "Rename project"} close={() => setProjectDialog(null)}>
+        <form className="project-management-form" onSubmit={event => {
+          event.preventDefault();
+          if (!projectName.trim()) return;
+          updateProject(active.id, { name: projectName.trim() });
+          setProjectDialog(null);
+        }}>
+          <label>{language === "fr" ? "Nom du projet" : "Project name"}<input autoFocus value={projectName} onChange={event => setProjectName(event.target.value)} required/></label>
+          <button type="submit" className="primary" disabled={!projectName.trim()}>{language === "fr" ? "Enregistrer" : "Save"}</button>
+        </form>
+      </Modal>}
+      {projectDialog === "delete" && <Modal title={language === "fr" ? "Supprimer le projet" : "Delete project"} close={() => setProjectDialog(null)}>
+        <div className="project-management-form">
+          <p>{language === "fr" ? "Supprimer définitivement le projet local" : "Permanently delete local project"} <strong>{active.name}</strong> ?</p>
+          <p>{language === "fr" ? "Vous pouvez télécharger une sauvegarde JSON avant la suppression." : "You can download a JSON backup before deleting."}</p>
+          <button className="secondary" onClick={() => download(`${safeName(active.name)}.json`, exportProject(active))}>{language === "fr" ? "Télécharger la sauvegarde" : "Download backup"}</button>
+          <div className="project-management-buttons">
+            <button className="secondary" onClick={() => setProjectDialog(null)}>{language === "fr" ? "Annuler" : "Cancel"}</button>
+            <button className="danger" onClick={() => {
+              setStore(current => deleteProject(current, active.id, { id: crypto.randomUUID(), name: `${t("Projet")} 1`, topology: { nodes: [], edges: [] } }));
+              setError("");
+              setProjectDialog(null);
+            }}>{language === "fr" ? "Supprimer définitivement" : "Delete permanently"}</button>
+          </div>
+        </div>
+      </Modal>}
       {quickOpen && (
         <Modal title={t("Configuration rapide")} close={() => setQuickOpen(false)} wide>
           <QuickSwitch onCreate={(project) => {

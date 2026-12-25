@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { buildTemplate, defaultsFor } from "../src/network/templates.ts";
 import {
   addProject,
+  deleteProject,
+  duplicateProject,
   createHistory,
   createProjectStore,
   exportProject,
@@ -199,4 +201,31 @@ test("sector layouts separate equipment in both landscape and portrait orientati
       }
     }
   }
+});
+
+
+test("duplicate project creates an independent copy including topology and dossier", () => {
+  const original = createProjectStore(topology(), "Site A", "a");
+  const store = duplicateProject(original, "a", "b", "Site A copy");
+  assert.equal(store.activeProjectId, "b");
+  assert.equal(store.projects.length, 2);
+  assert.deepEqual(store.projects[1].topology, original.projects[0].topology);
+  assert.notEqual(store.projects[1].topology, original.projects[0].topology);
+  store.projects[1].topology.nodes[0].data.hostname = "COPY";
+  assert.notEqual(original.projects[0].topology.nodes[0].data.hostname, "COPY");
+});
+
+test("deleting a project selects a remaining project and persists after reload", () => {
+  const original = createProjectStore(topology(), "Site A", "a");
+  const store = duplicateProject(original, "a", "b", "Site B");
+  const replacement = { id: "blank", name: "Project 1", topology: { nodes: [], edges: [] } };
+  const removedInactive = deleteProject(store, "a", replacement);
+  assert.equal(removedInactive.activeProjectId, "b");
+  const removedActive = deleteProject(store, "b", replacement);
+  assert.equal(removedActive.activeProjectId, "a");
+  assert.deepEqual(loadProjectStore(serializeProjectStore(removedActive), null, topology()), removedActive);
+  const emptied = deleteProject(removedActive, "a", replacement);
+  assert.deepEqual(emptied.projects, [replacement]);
+  assert.equal(emptied.activeProjectId, "blank");
+  assert.deepEqual(loadProjectStore(serializeProjectStore(emptied), null, topology()), emptied);
 });

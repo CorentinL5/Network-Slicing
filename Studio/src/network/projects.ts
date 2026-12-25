@@ -1014,6 +1014,24 @@ export function addProject(
   };
 }
 
+/** Remove a local project while keeping a valid active project. */
+export function deleteProject(store: ProjectStore, id: string, replacement: Project): ProjectStore {
+  if (!store.projects.some(project => project.id === id)) return store;
+  const projects = store.projects.filter(project => project.id !== id);
+  if (!projects.length) return addProject({ ...store, projects }, replacement);
+  return {
+    ...store,
+    projects,
+    activeProjectId: store.activeProjectId === id ? projects[0].id : store.activeProjectId,
+  };
+}
+
+export function duplicateProject(store: ProjectStore, id: string, newId: string, name: string): ProjectStore {
+  const project = store.projects.find(item => item.id === id);
+  if (!project) return store;
+  return addProject(store, { ...structuredClone(project), id: newId, name });
+}
+
 /** Place each connected component in left-to-right breadth-first columns. */
 export function layoutTopology(topology: Topology, direction: "horizontal" | "vertical" = "horizontal"): Topology {
   const adjacency = new Map(

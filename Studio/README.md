@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.5)
+# Network Studio v7 (0.7.6)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -17,7 +17,7 @@ Node.js 24 est recommandé.
 
 ## Guide pour débutants
 
-Sur ordinateur et téléphone, ouvrez le menu Projet en haut à droite pour créer, sélectionner, importer ou exporter un réseau. Les trois étapes Concevoir, Vérifier et Préparer regroupent les actions. Ctrl+K ouvre la recherche des outils et des fonctions réseau. Sur ordinateur, le catalogue peut rester ouvert et permet le glisser-déposer. Les outils sont regroupés par usage, et les paramètres des équipements restent dans des fenêtres contextuelles. Le schéma reste visible pendant la conception.
+Sur ordinateur et téléphone, ouvrez le menu Projet en haut à droite pour créer, sélectionner, renommer, dupliquer, supprimer, importer ou exporter un réseau. Les trois étapes Concevoir, Vérifier et Préparer regroupent les actions. Ctrl+K ouvre la recherche des outils et des fonctions réseau. Sur ordinateur, le catalogue peut rester ouvert et permet le glisser-déposer. Les outils sont regroupés par usage, et les paramètres des équipements restent dans des fenêtres contextuelles. Le schéma reste visible pendant la conception.
 
 1. Cliquez sur **Assistant** pour créer une maison, une entreprise, une école, une petite entreprise, un hôtel, un commerce, un campus, un laboratoire ou une infrastructure multisite. Choisissez les services, le nombre d’utilisateurs, le bloc IPv4 privé de départ et les noms de sites. Examinez l’aperçu des sous-réseaux et des équipements. L’assistant construit un exemple complet avec des adresses WAN réservées à la documentation. Remplacez les valeurs WAN par celles de votre opérateur.
 2. Ajoutez ou glissez des équipements depuis le catalogue. Reliez deux ports physiques libres sur les représentations de façade. Les couleurs indiquent les VLAN, les liaisons intersites logiques utilisent des traits pointillés.

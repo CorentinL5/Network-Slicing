@@ -50,3 +50,10 @@
 .stage-group { border-top: 1px solid #dfe6ef; padding-top: 9px; }
 .stage-group summary { cursor: pointer; color: #355574; font-size: 13px; font-weight: 600; padding: 8px 3px; }
 .stage-group[open] summary { margin-bottom: 5px; }
+
+.workspace-action.action-danger, .workspace-action.action-danger svg { color: #a63d30; }
+.workspace-action.action-danger { margin-top: 6px; border-color: #f0d7d7; }
+.workspace-action.action-danger:hover { background: #fff1f0; border-color: #e6b9b5; }
+.project-management-form { display: grid; gap: 12px; }
+.project-management-form p { margin: 0; overflow-wrap: anywhere; }
+.project-management-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

@@ -45,6 +45,9 @@ export const actions = [
   { id: "export", stage: "prepare", group: "documents", icon: "download", fr: "Exporter le projet JSON", en: "Export project JSON", keywords: "sauvegarde backup json" },
   { id: "new", stage: "design", group: "project", icon: "folder", fr: "Nouveau projet vide", en: "New blank project", keywords: "créer projet" },
   { id: "import", stage: "design", group: "project", icon: "upload", fr: "Importer un projet JSON", en: "Import project JSON", keywords: "ouvrir fichier sauvegarde restore" },
+  { id: "rename", stage: "design", group: "project", icon: "edit", fr: "Renommer le projet", en: "Rename project", keywords: "nom name title titre" },
+  { id: "duplicate", stage: "design", group: "project", icon: "copy", fr: "Dupliquer le projet", en: "Duplicate project", keywords: "copie clone copy version" },
+  { id: "delete", stage: "design", group: "project", icon: "trash", fr: "Supprimer le projet", en: "Delete project", keywords: "effacer remove delete supprimer" },
   { id: "netbox", stage: "design", group: "project", icon: "network", fr: "Échange NetBox", en: "NetBox exchange", keywords: "import export netbox dcim api" },
   { id: "cloud", stage: "design", group: "project", icon: "cloud", fr: "Projets cloud", en: "Cloud projects", keywords: "compte sauvegarde synchronisation pro" },
 ] as const satisfies readonly ({ id: string; stage: Stage; group: ActionGroup; icon: string; fr: string; en: string; keywords: string })[];
@@ -72,9 +75,9 @@ export function searchActions(query: string, availability: Availability = {}) {
   }).filter(item => item.score >= 0).sort((a, b) => b.score - a.score).map(item => item.action);
 }
 
-export const projectActionIds = ["quick", "wizard", "report", "export", "new", "import", "netbox", "cloud"] as const;
+export const projectActionIds = ["quick", "wizard", "report", "export", "new", "import", "netbox", "cloud", "rename", "duplicate", "delete"] as const;
 export type ProjectActionId = typeof projectActionIds[number];
 export function isProjectAction(id: ActionId): id is ProjectActionId {
   return (projectActionIds as readonly ActionId[]).includes(id);
 }
-export const projectMenuIds: readonly ProjectActionId[] = ["new", "import", "export", "netbox", "cloud"];
+export const projectMenuIds: readonly ProjectActionId[] = ["new", "rename", "duplicate", "import", "export", "netbox", "cloud", "delete"];

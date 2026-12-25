@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Activity, BookOpen, Cable, Cloud, Code2, Download, FileText, FolderPlus,
+  Activity, BookOpen, Cable, Cloud, Code2, Copy, Pencil, Trash2, Download, FileText, FolderPlus,
   Layers, LayoutGrid, MapPin, Network, Plus, Search, Server, Settings2, ShieldCheck, Upload,
   WandSparkles,
 } from "lucide-react";
@@ -13,7 +13,7 @@ import {
 import "./WorkspaceActions.css";
 
 const icons = { activity: Activity, book: BookOpen, cable: Cable, cloud: Cloud, code: Code2,
-  download: Download, file: FileText, folder: FolderPlus, layers: Layers, layout: LayoutGrid,
+  copy: Copy, edit: Pencil, trash: Trash2, download: Download, file: FileText, folder: FolderPlus, layers: Layers, layout: LayoutGrid,
   map: MapPin, network: Network, plus: Plus, server: Server, settings: Settings2, shield: ShieldCheck,
   upload: Upload, wand: WandSparkles };
 
@@ -26,7 +26,7 @@ function ActionButton({ action, availability, run, active = false }: {
   const { language } = useLanguage();
   const Icon = icons[action.icon];
   const state = availability[action.id];
-  return <button className={`workspace-action ${active ? "highlighted" : ""} ${action.id === "prepare" ? "action-primary" : ""}`}
+  return <button className={`workspace-action ${active ? "highlighted" : ""} ${action.id === "prepare" ? "action-primary" : action.id === "delete" ? "action-danger" : ""}`}
     type="button" disabled={state?.disabled} onClick={() => run(action.id)}>
     <Icon size={18}/><span><strong>{action[language]}</strong>{state?.disabled && state.reason && <small>{state.reason[language]}</small>}</span>
   </button>;
