@@ -108,8 +108,17 @@ export function ProjectMenuActions({ availability, run }: {
   availability: Availability;
   run: (id: ProjectActionId) => void;
 }) {
-  return <div className="project-action-list">{projectMenuIds.map(id => {
-    const action = actions.find(item => item.id === id)!;
-    return availability[id]?.hidden ? null : <ActionButton key={id} action={action} availability={availability} run={() => run(id)}/>;
-  })}</div>;
+  const { language } = useLanguage();
+  const groups = [
+    { label: language === "fr" ? "Gestion" : "Manage", ids: ["manage", "new", "rename", "duplicate"] },
+    { label: language === "fr" ? "Fichiers et échanges" : "Files and exchange", ids: ["import", "export", "encrypted-backup", "netbox", "cloud"] },
+    { label: "", ids: ["delete"] },
+  ] as const;
+  return <div className="project-action-list">{groups.map(group => <section key={group.label || "delete"} className="project-action-group">
+    {group.label && <h3>{group.label}</h3>}
+    {group.ids.filter(id => projectMenuIds.includes(id) && !availability[id]?.hidden).map(id => {
+      const action = actions.find(item => item.id === id)!;
+      return <ActionButton key={id} action={action} availability={availability} run={() => run(id)}/>;
+    })}
+  </section>)}</div>;
 }

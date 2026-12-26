@@ -961,6 +961,38 @@ export function createProjectStore(
   };
 }
 
+/** Decode the current local format without silently replacing invalid data. */
+function decodeProjectStore(source: string): ProjectStore {
+  const value: unknown = parseProjectJson(source);
+  if (
+    !record(value) ||
+    (value.version !== 2 && value.version !== 3) ||
+    !text(value.activeProjectId) ||
+    !Array.isArray(value.projects) ||
+    !value.projects.length
+  )
+    fail();
+  const projects = value.projects.map(readStoredProject);
+  if (value.archived !== undefined && !Array.isArray(value.archived) || value.trash !== undefined && !Array.isArray(value.trash)) return fail();
+  const archived = (value.archived ?? []).map(readStoredProject);
+  const trash = (value.trash ?? []).map(readStoredProject);
+  const all = [...projects, ...archived, ...trash];
+  if (new Set(all.map(project => project.id)).size !== all.length ||
+      !projects.some(project => project.id === value.activeProjectId)) fail();
+  return { version: 3, activeProjectId: value.activeProjectId, projects,
+    ...(archived.length ? { archived } : {}), ...(trash.length ? { trash } : {}) };
+}
+
+/** Use this before autosave to preserve an unreadable local save for recovery. */
+export function isReadableProjectStore(source: string): boolean {
+  try {
+    decodeProjectStore(source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function loadProjectStore(
   storageText: string | null,
   legacyText: string | null,
@@ -968,24 +1000,7 @@ export function loadProjectStore(
 ): ProjectStore {
   if (storageText) {
     try {
-      const value: unknown = parseProjectJson(storageText);
-      if (
-        !record(value) ||
-        (value.version !== 2 && value.version !== 3) ||
-        !text(value.activeProjectId) ||
-        !Array.isArray(value.projects) ||
-        !value.projects.length
-      )
-        fail();
-      const projects = value.projects.map(readStoredProject);
-      if (value.archived !== undefined && !Array.isArray(value.archived) || value.trash !== undefined && !Array.isArray(value.trash)) return fail();
-      const archived = (value.archived ?? []).map(readStoredProject);
-      const trash = (value.trash ?? []).map(readStoredProject);
-      const all = [...projects, ...archived, ...trash];
-      if (new Set(all.map(project => project.id)).size !== all.length ||
-          !projects.some(project => project.id === value.activeProjectId)) fail();
-      return { version: 3, activeProjectId: value.activeProjectId, projects,
-        ...(archived.length ? { archived } : {}), ...(trash.length ? { trash } : {}) };
+      return decodeProjectStore(storageText);
     } catch {
       /* Try the previous local format before using the example. */
     }
@@ -1009,7 +1024,7 @@ export function serializeProjectStore(store: ProjectStore): string {
     ...(store.trash?.length ? { trash: store.trash.map(storedProject) } : {}),
   });
   // Reject a store that could not be loaded again, before replacing the prior save.
-  parseProjectJson(serialized);
+  decodeProjectStore(serialized);
   return serialized;
 }
 

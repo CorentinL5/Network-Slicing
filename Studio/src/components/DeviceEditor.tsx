@@ -134,9 +134,9 @@ export function DeviceEditor({
         </label>
         <div className="editor-actions">
           {!settingsTab && <button onClick={() => { setTarget(null); setTab("general"); }}><Settings2 size={16}/>{t("Configuration")}</button>}
-          <button className={tab === "guide" ? "active" : ""} onClick={() => { setTarget(null); setTab("guide"); }}><BookOpen size={16} />{t("Comprendre")}</button>
-          <button className={tab === "verify" ? "active" : ""} onClick={() => { setTarget(null); setTab("verify"); }}><ClipboardCheck size={16} />{t("Vérifier")}</button>
-          <button className={tab === "preview" ? "active" : ""} onClick={() => { setTarget(null); setTab("preview"); }}><Eye size={16} />{label("Aperçu", "Preview")}</button>
+          <button aria-pressed={tab === "guide"} className={tab === "guide" ? "active" : ""} onClick={() => { setTarget(null); setTab("guide"); }}><BookOpen size={16} />{t("Comprendre")}</button>
+          <button aria-pressed={tab === "verify"} className={tab === "verify" ? "active" : ""} onClick={() => { setTarget(null); setTab("verify"); }}><ClipboardCheck size={16} />{t("Vérifier")}</button>
+          <button aria-pressed={tab === "preview"} className={tab === "preview" ? "active" : ""} onClick={() => { setTarget(null); setTab("preview"); }}><Eye size={16} />{label("Aperçu", "Preview")}</button>
         </div>
       </div>
       {settingsTab && mode === "guided" && <nav className="editor-sections" aria-label={label("Sections de configuration", "Configuration sections")}>

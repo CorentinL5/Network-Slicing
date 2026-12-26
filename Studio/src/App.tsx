@@ -79,6 +79,7 @@ import {
   duplicateProject,
   createHistory,
   loadProjectStore,
+  isReadableProjectStore,
   serializeProjectStore,
   exportProject,
   importProject,
@@ -191,17 +192,20 @@ function example(): Topology {
     ],
   };
 }
-function initialStore() {
+function initialStore(): { store: ProjectStore; unreadable: string | null } {
+  const fallback = matchMedia("(max-width: 700px)").matches ? layoutTopology(example(), "vertical") : example();
   try {
-    return loadProjectStore(
-      localStorage.getItem(storeKey),
-      localStorage.getItem("network-slicing-studio-v1"),
-      example(),
-    );
+    const raw = localStorage.getItem(storeKey);
+    const legacy = localStorage.getItem("network-slicing-studio-v1");
+    return {
+      store: loadProjectStore(raw, legacy, fallback),
+      unreadable: raw !== null && !isReadableProjectStore(raw) ? raw : null,
+    };
   } catch {
-    return loadProjectStore(null, null, example());
+    return { store: loadProjectStore(null, null, fallback), unreadable: null };
   }
 }
+
 function DeviceNode({ id, data, selected }: NodeProps<NetworkNode>) {
   const { t } = useLanguage();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -288,9 +292,10 @@ function ensureVendors(project: Project) {
 }
 function App() {
   const { t, language } = useLanguage();
-  const [store, setStore] = useState<ProjectStore>(initialStore),
+  const [initial] = useState(initialStore);
+  const [store, setStore] = useState<ProjectStore>(initial.store),
     [error, setError] = useState(""),
-    [storageError, setStorageError] = useState(false);
+    [storageError, setStorageError] = useState(initial.unreadable !== null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [mobile, setMobile] = useState(() => matchMedia("(max-width: 700px)").matches);
   const [theme, setTheme] = useState<"light" | "dark">(() => { try { return localStorage.getItem("network-studio-theme") === "dark" ? "dark" : "light"; } catch { return "light"; } });
@@ -300,7 +305,7 @@ function App() {
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
-      if (document.querySelector("dialog[open], .overlay")) return;
+      if (document.querySelector("dialog[open]")) return;
       event.preventDefault();
       setSearchOpen(true);
     };
@@ -311,7 +316,8 @@ function App() {
     const query = matchMedia("(max-width: 700px)");
     const update = () => { setMobile(query.matches); setProjectMenuOpen(false); };
     query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+    window.addEventListener("resize", update);
+    return () => { query.removeEventListener("change", update); window.removeEventListener("resize", update); };
   }, []);
   const [projectDialog, setProjectDialog] = useState<"rename" | "delete" | null>(null);
   const [projectName, setProjectName] = useState("");
@@ -337,6 +343,7 @@ function App() {
     };
   }, []);
   useEffect(() => {
+    if (initial.unreadable !== null) return;
     let failed = false;
     try {
       localStorage.setItem(storeKey, serializeProjectStore(store));
@@ -350,7 +357,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [store]);
+  }, [store, initial.unreadable]);
   function updateProject(id: string, patch: Partial<Project>) {
     setStore((current) => ({
       ...current,
@@ -374,6 +381,7 @@ function App() {
   function changeLibrary(update: (current: ProjectStore) => ProjectStore): boolean {
     const next = update(store);
     try {
+      if (initial.unreadable !== null) throw new Error("Unreadable local store preserved");
       localStorage.setItem(storeKey, serializeProjectStore(next));
       setStore(next);
       setLibraryError("");
@@ -442,22 +450,20 @@ function App() {
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">
-            <Network size={24} />
+            <Network size={21} strokeWidth={1.7} />
           </div>
           <div>
             <strong>Network Studio</strong>
             <span className="app-version">v{version}</span>
-            <small>{t("Conception réseau")}</small>
           </div>
         </div>
         <div className="studio-header-actions">
-          {!mobile && <button className="primary" onClick={() => runProjectAction("quick")}><Code2 size={17}/>{t("Configuration rapide")}</button>}
           <button className="secondary search-action-button" aria-label={language === "fr" ? "Rechercher une action" : "Find an action"} onClick={() => setSearchOpen(true)}>
             <Search size={19}/>{!mobile && <><span>{language === "fr" ? "Recherche" : "Search"}</span><kbd>Ctrl K</kbd></>}
           </button>
           <button className="secondary theme-toggle" aria-label={language === "fr" ? "Changer le thème" : "Toggle theme"} title={language === "fr" ? "Changer le thème" : "Toggle theme"} onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={18}/> : <Sun size={18}/>}</button>
           <button className="secondary project-menu-button" aria-label={t("Menu du projet")} onClick={() => setProjectMenuOpen(true)}>
-            <Menu size={21} />{!mobile && <span>{t("Projet")}</span>}
+            <Menu size={18} />{!mobile && <span>{t("Projet")}</span>}
           </button>
         </div>
         <input
@@ -468,6 +474,7 @@ function App() {
             onChange={(e) => void importFile(e.target.files?.[0])}
           />
       </header>
+      {initial.unreadable !== null && <div className="storage-recovery" role="alert"><span>{language === "fr" ? "La sauvegarde locale est illisible. La copie d’origine est conservée ; les modifications de cette session doivent être exportées." : "The local save is unreadable. The original copy is preserved; export changes from this session."}</span><button className="secondary" onClick={() => download("network-studio-recovery.json", initial.unreadable!)}>{language === "fr" ? "Exporter la sauvegarde" : "Export saved data"}</button></div>}
       {error && (
         <div className="error" role="alert">
           {error}
@@ -1028,6 +1035,8 @@ function Workspace({
       );
     return {
       ...edge,
+      type: "smoothstep",
+      pathOptions: { offset: 28, borderRadius: 6 },
       hidden: !visible(edge.source) || !visible(edge.target),
       label: effective
         ? `VLAN ${effective.vlan}`
@@ -1093,7 +1102,6 @@ function Workspace({
       {visibleVendors.map((vendor) => (
         <div key={vendor.id}>
           <div className="vendor-label">
-            <span className="green-dot" />
             {vendor.name}
           </div>
           <div className="catalog-list">
@@ -1139,9 +1147,8 @@ function Workspace({
                     </span>
                     <span>
                       {profile.name}
-                      <small>{vendor.name}</small>
                     </span>
-                    <Plus size={16} />
+                    <Plus size={14} />
                   </button>
                 );
               })}
@@ -1277,11 +1284,9 @@ function Workspace({
                   )
                 }
               />
-              <p>
-                {nodes.length} {t("équipements")} · {edges.length} {t("liaisons")} ·{" "}
-                {topology.plan?.length ?? 0} {t("sous-réseaux")} · {sites.length}{" "}
-                {t("site(s)")}
-              </p>
+              <div className="project-metrics" aria-label={language === "fr" ? "Inventaire du plan" : "Topology inventory"}>
+                <span><b>{nodes.length}</b> {t("équipements")}</span><span><b>{edges.length}</b> {t("liaisons")}</span><span><b>{topology.plan?.length ?? 0}</b> {t("sous-réseaux")}</span><span><b>{sites.length}</b> {t("site(s)")}</span>
+              </div>
             </div>
             <div className="canvas-header-actions">
               {!mobile && <>{siteSelector}<div className="workspace-history">{historyButtons}</div></>}
@@ -1294,11 +1299,11 @@ function Workspace({
               <div className="mobile-history">{historyButtons}</div>
             </div>
           )}
-          <div className="drawing-toolbar" aria-label={language === "fr" ? "Outils du plan" : "Canvas tools"}>
-            <button onClick={() => openTool("catalog")}><Plus size={17}/><span>{language === "fr" ? "Équipement" : "Device"}</span></button>
+          <div className="drawing-toolbar" role="toolbar" aria-label={language === "fr" ? "Outils du plan" : "Canvas tools"}>
+            <button className="drawing-add" aria-expanded={workspacePanel === "catalog"} onClick={() => workspacePanel === "catalog" ? setWorkspacePanel(null) : openTool("catalog")}><Plus size={17}/><span>{language === "fr" ? "Équipement" : "Device"}</span></button>
             <button onClick={() => openTool("connect")} disabled={nodes.length < 2}><Cable size={17}/><span>{language === "fr" ? "Relier" : "Connect"}</span></button>
-            <button aria-pressed={multiSelect} title={language === "fr" ? "Sélection multiple" : "Multi-select"} aria-label={language === "fr" ? "Sélection multiple" : "Multi-select"} onClick={() => setMultiSelect(value => !value)}><MousePointer2 size={16}/></button>
-            <button onClick={() => openTool("security")} className="drawing-audit"><ShieldCheck size={16}/><span>{auditCount} {language === "fr" ? "alertes" : "alerts"}</span></button>
+            <span className="toolbar-divider" aria-hidden="true"/><button aria-pressed={multiSelect} title={language === "fr" ? "Sélection multiple" : "Multi-select"} aria-label={language === "fr" ? "Sélection multiple" : "Multi-select"} onClick={() => setMultiSelect(value => !value)}><MousePointer2 size={16}/></button>
+            <button onClick={() => openTool("security")} className={`drawing-audit ${auditCount ? "has-alerts" : ""}`}><ShieldCheck size={16}/><span>{auditCount} {language === "fr" ? "alertes" : "alerts"}</span></button>
           </div>
           <div
             className={`flow detail-${zoom < 0.55 ? "overview" : zoom > 1.15 ? "full" : "normal"}`}
@@ -1340,15 +1345,15 @@ function Workspace({
               onInit={(flow) => {
                 instance.current = flow;
               }}
-              defaultEdgeOptions={{ type: "default" }}
+              defaultEdgeOptions={{ type: "smoothstep" }}
               fitView
               fitViewOptions={fitOptions}
               minZoom={0.1}
               maxZoom={2}
             >
-              <Background color="var(--grid-dot)" gap={24} size={1.4} />
+              <Background color="var(--grid-dot)" gap={24} size={1} />
               <Controls fitViewOptions={fitOptions} />
-              <MiniMap pannable zoomable nodeColor="#6b8eb2" />
+              <MiniMap pannable zoomable nodeColor="#82949a" />
             </ReactFlow>
             {selectedIds.length > 0 && <div className="selection-tools" role="toolbar" aria-label={language === "fr" ? "Sélection" : "Selection"}>
               <span className="selection-label"><MousePointer2 size={15}/>{selectedIds.length === 1 ? nodes.find(node => node.id === selectedIds[0])?.data.hostname : `${selectedIds.length} ${language === "fr" ? "équipements" : "devices"}`}</span>
@@ -1490,32 +1495,12 @@ function Workspace({
         </Modal>
       )}
       {dialog && (
-        <div className="overlay" onClick={() => open(null)}>
-          <div
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2>
-                {
-                  t({
-                    preparation: "Préparer la mise en service",
-                    scripts: "Scripts et guides réseau",
-                    plan: "Plan d’adressage VLSM",
-                    simulation: "Simulation de connectivité",
-                  }[dialog])
-                }
-              </h2>
-              <button
-                className="icon-button"
-                aria-label={t("Fermer")}
-                onClick={() => open(null)}
-              >
-                <X size={21} />
-              </button>
-            </div>
+        <Modal wide title={t({
+          preparation: "Préparer la mise en service",
+          scripts: "Scripts et guides réseau",
+          plan: "Plan d’adressage VLSM",
+          simulation: "Simulation de connectivité",
+        }[dialog])} close={() => open(null)}>
             {dialog === "preparation" && preparation && (
               <DeploymentPreparation
                 preparation={preparation}
@@ -1532,27 +1517,20 @@ function Workspace({
             )}
             {dialog === "scripts" && (
               <>
-                <div className="script-tabs">
-                  {configs.map((c, i) => (
-                    <button
-                      key={c.filename}
-                      className={i === configIndex ? "active" : ""}
-                      onClick={() => {
-                        setConfigIndex(i);
-                        setCopied(false);
-                      }}
-                    >
-                      {c.filename}
-                    </button>
-                  ))}
+                <div className="script-workbench-header">
+                  <label>{language === "fr" ? "Fichier de configuration" : "Configuration file"}
+                    <select value={configIndex} onChange={(event) => { setConfigIndex(Number(event.target.value)); setCopied(false); }}>
+                      {configs.map((config, index) => <option key={config.filename} value={index}>{config.filename}</option>)}
+                    </select>
+                  </label>
+                  <span className="script-mode">{qualificationMode === "lab" ? (language === "fr" ? "Laboratoire" : "Lab") : (language === "fr" ? "Intervention" : "Commissioning")}</span>
                 </div>
-                <p className="muted">Le dossier {qualificationMode === "lab" ? "de laboratoire" : "d’intervention"} comprend les scripts, les guides, le PDF, le plan de câblage, les fiches de recette et leurs empreintes.</p>
                 {configs[configIndex]?.text !== preparation?.configurations[configIndex]?.text && (
                   <p className="error" role="status">Fichier modifié manuellement. Testez et revalidez ce contenu avant application.</p>
                 )}
                 <textarea
                   className="script-editor"
-                  aria-label="Configuration générée"
+                  aria-label={language === "fr" ? "Configuration générée" : "Generated configuration"}
                   readOnly={qualificationMode === "intervention" || exportingDossier}
                   value={configs[configIndex]?.text ?? ""}
                   onChange={(e) => {
@@ -1596,14 +1574,14 @@ function Workspace({
                     }
                   >
                     <Download size={16} />
-                    Fichier
+                    {language === "fr" ? "Fichier" : "File"}
                   </button>
                   {dossierDownload ? (
                     <a className="primary report-download" href={dossierDownload.url} download={dossierDownload.filename}>
                       <Download size={16} /> {t("Télécharger le ZIP")}
                     </a>
                   ) : (
-                    <button className="primary" onClick={zip} disabled={exportingDossier}>
+                    <button className="primary" onClick={zip} disabled={exportingDossier || !configs.length}>
                       <Download size={16} />
                       {t(exportingDossier ? "Préparation du dossier…" : qualificationMode === "lab" ? "Préparer le ZIP laboratoire" : "Préparer le ZIP intervention")}
                     </button>
@@ -1879,8 +1857,7 @@ function Workspace({
                 {error}
               </p>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
     </>
   );

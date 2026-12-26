@@ -336,24 +336,6 @@ select {
   gap: 7px;
   align-items: center;
 }
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: #12243c88;
-  display: grid;
-  place-items: center;
-  z-index: 20;
-  padding: 16px;
-}
-.modal {
-  width: min(820px, 100%);
-  max-height: 90dvh;
-  overflow: auto;
-  background: white;
-  border-radius: 12px;
-  padding: 22px;
-  box-shadow: 0 15px 50px #12243c40;
-}
 .modal-header {
   display: flex;
   justify-content: space-between;
@@ -362,32 +344,6 @@ select {
 }
 .modal-header h2 {
   font-size: 19px;
-}
-.script-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.script-tabs button {
-  border: 1px solid #dfe6ef;
-  border-radius: 6px;
-  background: #f5f8fc;
-  padding: 8px 12px;
-  color: #385675;
-}
-.script-tabs button.active {
-  background: #2165ad;
-  color: #fff;
-}
-.modal pre {
-  background: #172a40;
-  color: #d4e5f7;
-  padding: 18px;
-  border-radius: 8px;
-  max-height: 50dvh;
-  overflow: auto;
-  font-size: 13px;
-  line-height: 1.55;
 }
 .modal-actions {
   display: flex;
@@ -528,9 +484,6 @@ th {
   }
   .vlsm-form label:last-child {
     grid-column: 1/-1;
-  }
-  .modal {
-    padding: 15px;
   }
   .react-flow__minimap {
     display: none;
@@ -742,7 +695,7 @@ th {
 .project-heading {
   min-width: 0;
 }
-.modal .muted {
+.studio-dialog .muted {
   line-height: 1.5;
 }
 .settings-card .field-pair label {
@@ -1614,25 +1567,7 @@ th {
 @media (min-width: 701px) {
   .studio { min-height: 0; overflow: hidden; }
   .topbar { flex-shrink: 0; padding: 10px 20px; box-shadow: 0 1px 5px #12243c08; z-index: 1; }
-  .topbar .brand-mark { padding: 9px; background: #1d416c; }
   .topbar .brand strong { font-size: 18px; letter-spacing: -0.02em; }
-  .topbar .brand small { margin-top: 2px; }
-  .workspace.workspace-popup.desktop-workspace { grid-template-columns: 90px minmax(0, 1fr); min-height: 0; overflow: hidden; }
-  .workspace.workspace-popup.desktop-workspace.catalog-open { grid-template-columns: 90px 280px minmax(0, 1fr); }
-  .workspace-rail {
-    display: flex; flex-direction: column; gap: 8px; padding: 13px 10px;
-    background: #17314f; border-right: 1px solid #203d5c;
-  }
-  .workspace-rail button {
-    display: flex; position: relative; flex-direction: column; align-items: center; justify-content: center;
-    gap: 6px; min-height: 67px; padding: 8px 3px; border: 1px solid transparent;
-    border-radius: 9px; background: transparent; color: #d6e5f6; font-size: 11px; font-weight: 650;
-    transition: background .15s, color .15s, border-color .15s;
-  }
-  .workspace-rail button:hover, .workspace-rail button.rail-active { color: #fff; background: #2b4a6d; border-color: #3d5d80; }
-  .workspace-rail button.workspace-prepare { margin-top: auto; background: #2e75bb; color: #fff; border-color: #4787c7; }
-  .workspace-rail button.workspace-prepare:hover { background: #3982c6; }
-  .workspace-rail .mobile-nav-badge { right: 4px; top: 5px; }
   .desktop-catalog { min-height: 0; min-width: 0; border-right: 1px solid #dce5ef; }
   .desktop-catalog .panel-heading { position: sticky; top: 0; z-index: 1; background: #fff; padding: 16px 14px; }
   .desktop-catalog .catalog-item { min-height: 56px; padding: 10px 9px; }
@@ -1656,9 +1591,6 @@ th {
   .studio footer { padding: 6px 16px; }
 }
 @media (min-width: 701px) and (max-width: 1060px) {
-  .workspace.workspace-popup.desktop-workspace.catalog-open { grid-template-columns: 76px 230px minmax(0, 1fr); }
-  .workspace.workspace-popup.desktop-workspace { grid-template-columns: 76px minmax(0, 1fr); }
-  .workspace-rail { padding-left: 6px; padding-right: 6px; }
   .canvas-header-actions { gap: 6px; }
   .canvas-header-actions .site-select select { width: 125px; }
   .canvas-header-actions .saved { max-width: 96px; white-space: normal; }
@@ -1678,9 +1610,6 @@ th {
 }
 
 .workspace-rail .mobile-nav-badge { position: absolute; top: 5px; right: 4px; background: #e8ad65; color: #23364b; font-size: 10px; padding: 2px 6px; border-radius: 12px; }
-@media (min-width: 701px) {
-  .workspace-rail button { font-size: 12px; }
-}
 
 @media (min-width: 701px) and (max-width: 1060px) {
   .workspace-popup .canvas-header { flex-wrap: wrap; }

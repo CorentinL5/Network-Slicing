@@ -1,0 +1,24 @@
+.productivity-panel { display: grid; gap: 14px; }
+.productivity-panel > .settings-card {
+  display: grid; gap: 12px; padding: 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+}
+.productivity-panel > .settings-card > :is(h3, p) { margin: 0; }
+.productivity-panel > .settings-card > h3 { color: var(--ink); font-size: 16px; }
+.productivity-panel > .settings-card > p { color: var(--subtle); line-height: 1.5; }
+.productivity-panel > .settings-card > button { justify-self: start; }
+.productivity-subsection {
+  display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line);
+}
+.productivity-subsection h4 { margin: 0; color: var(--ink); font-size: 14px; }
+.productivity-panel .productivity-devices {
+  display: flex; flex-wrap: wrap; gap: 8px 14px; min-width: 0;
+  border: 1px solid var(--line); border-radius: 5px; padding: 10px;
+}
+.productivity-panel .productivity-devices legend { padding: 0 5px; color: var(--subtle); font-size: 12px; }
+.productivity-panel .productivity-devices .check { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.productivity-panel .productivity-devices input { width: auto; }
+@media (max-width: 650px) {
+  .productivity-panel > .settings-card { padding: 10px; }
+  .productivity-panel .settings-grid { grid-template-columns: minmax(0, 1fr); }
+}

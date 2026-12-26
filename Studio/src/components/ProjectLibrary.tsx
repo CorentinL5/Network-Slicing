@@ -110,8 +110,8 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
                 <datalist id="library-folder-options">{folders.map(name => <option key={name} value={name}/>)}</datalist>
                 <button className="secondary" type="submit">{t("Enregistrer", "Save")}</button>
               </form>
-              <section className="library-history">
-                <h3><History size={17}/>{t("Versions enregistrées", "Saved versions")}</h3>
+              <details className="library-history">
+                <summary><History size={17}/>{t("Versions enregistrées", "Saved versions")} · {selected.versions?.length ?? 0}</summary>
                 <p className="muted">{t("Enregistrez une étape du projet (avant modification, validation, mise en service). Une version restaurée crée un nouveau projet.", "Save a project milestone (before changes, approval, commissioning). Restoring a version creates a new project.")}</p>
                 <form className="library-form" onSubmit={event => {
                   event.preventDefault();
@@ -130,8 +130,8 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
                     if (change(current => removeProjectVersion(current, selected.id, version.id))) setConfirm(undefined);
                   }}>{t("Confirmer", "Confirm")}</button></div></div>}
                 </div>)}
-              </section>
-              <section className="library-history"><h3>{t("Comparer les architectures", "Compare architectures")}</h3><label>{t("Référence", "Reference")}<select value={comparisonId} onChange={event => setComparisonId(event.target.value)}><option value="">{t("Sélectionner un projet ou une version", "Choose a project or version")}</option>{references.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>{comparison && reference && <><p>{t("Équipements", "Devices")} +{comparison.added.length} / −{comparison.removed.length} · {comparison.changed.length} {t("modifiés", "changed")} · {t("Liaisons", "Links")} +{comparison.addedLinks} / −{comparison.removedLinks}</p>{comparison.added.length > 0 && <p>+ {comparison.added.join(", ")}</p>}{comparison.removed.length > 0 && <p>− {comparison.removed.join(", ")}</p>}{comparison.changed.map(item => <p key={item.id}>{item.after.hostname} · {item.fields.join(", ")}</p>)}{comparison.changedSections.length > 0 && <p>{comparison.changedSections.join(", ")}</p>}<button className="secondary" onClick={() => download("COMPARAISON-ARCHITECTURES.md", architectureChangeReport(reference.topology, selected.topology))}>{t("Exporter les écarts et candidats de modification", "Export differences and change candidates")}</button></>}</section>
+              </details>
+              <details className="library-history"><summary>{t("Comparer les architectures", "Compare architectures")}</summary><label>{t("Référence", "Reference")}<select value={comparisonId} onChange={event => setComparisonId(event.target.value)}><option value="">{t("Sélectionner un projet ou une version", "Choose a project or version")}</option>{references.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>{comparison && reference && <><p>{t("Équipements", "Devices")} +{comparison.added.length} / −{comparison.removed.length} · {comparison.changed.length} {t("modifiés", "changed")} · {t("Liaisons", "Links")} +{comparison.addedLinks} / −{comparison.removedLinks}</p>{comparison.added.length > 0 && <p>+ {comparison.added.join(", ")}</p>}{comparison.removed.length > 0 && <p>− {comparison.removed.join(", ")}</p>}{comparison.changed.map(item => <p key={item.id}>{item.after.hostname} · {item.fields.join(", ")}</p>)}{comparison.changedSections.length > 0 && <p>{comparison.changedSections.join(", ")}</p>}<button className="secondary" onClick={() => download("COMPARAISON-ARCHITECTURES.md", architectureChangeReport(reference.topology, selected.topology))}>{t("Exporter les écarts et candidats de modification", "Export differences and change candidates")}</button></>}</details>
             </>}
           </>}
         </section>

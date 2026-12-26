@@ -57,9 +57,11 @@ test("intervention exports traceable declared evidence and rejects stale or edit
   const configs = generateConfigurations(project.topology);
   const revision = await projectRevision(project);
   const evidence: Record<string, TestEvidence> = {
-    sw: { model: "Catalyst C9200L-24T-4G", version: "17.9.4", reference: "REC-TEST-1", passed: true },
+    sw: { model: "Catalyst C9200L-24T-4G", version: "17.9.4", reference: "REC-TEST-1", passed: true,
+      fieldTest: { testedAt: "2026-01-01", positive: "VLAN forwarding verified", negative: "Unauthorized port blocked", recovery: "Backup restored" } },
   };
   assert.deepEqual(interventionBlockers(project.topology, evidence), []);
+  assert.match(interventionBlockers(project.topology, { sw: { ...evidence.sw, fieldTest: undefined } }).join(" "), /résultats positifs, négatifs/);
   const options = { mode: "intervention" as const, revision, evidence };
   const zip = unzipSync(await createDeploymentDossier(configs, project, options));
   const manifest = JSON.parse(strFromU8(zip["MANIFESTE.json"]));

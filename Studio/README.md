@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.17)
+# Network Studio 0.8.0
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -106,6 +106,18 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Exercices VLAN/connectivité, DHCP et filtrage DMZ avec projets distincts, objectifs, contrôles logiques automatiques et corrections.
 - Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
 - Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
+
+### V0.8.0 — Consolidation
+
+Le périmètre fonctionnel reste celui de la V0.7.17. Les changements portent sur la fiabilité et l'usage quotidien.
+
+- Espace de travail centré sur le schéma, navigation Concevoir / Vérifier / Préparer, catalogue compact et menus groupés. Liaisons orthogonales et étiquettes dégagées.
+- Interface graphite et cuivre, fenêtres communes, éditeur d'équipement et projet harmonisés sur ordinateur et mobile. Thèmes clair et sombre et contraste des états sémantiques conservés.
+- Préparation : sélection du fichier de configuration dans un espace dédié, commandes, guides, candidats et export ZIP existants. Fenêtre native accessible au clavier.
+- Persistance : distinction d'une sauvegarde illisible et préservation de ses données brutes ; vérification de la sérialisation avant écriture. Validation du graphe avant envoi cloud.
+- Qualification : détails d'essai obligatoires pour toute intervention, y compris les résultats positifs et négatifs et la référence de récupération.
+
+Les essais réels sur matériel et les opérations de préproduction restent des étapes de validation à réaliser dans un environnement autorisé.
 
 ### V0.7.17 — Préparation des interventions et lisibilité
 

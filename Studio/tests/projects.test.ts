@@ -11,6 +11,7 @@ import {
   importProject,
   layoutTopology,
   loadProjectStore,
+  isReadableProjectStore,
   readTopology,
   recordHistory,
   redoHistory,
@@ -228,4 +229,14 @@ test("deleting a project selects a remaining project and persists after reload",
   assert.deepEqual(emptied.projects, [replacement]);
   assert.equal(emptied.activeProjectId, "blank");
   assert.deepEqual(loadProjectStore(serializeProjectStore(emptied), null, topology()), emptied);
+});
+
+test("local saves reject invalid stores before replacing a recoverable save", () => {
+  const store = createProjectStore(topology(), "Office", "office");
+  const raw = serializeProjectStore(store);
+  assert.equal(isReadableProjectStore(raw), true);
+  assert.equal(isReadableProjectStore("{broken"), false);
+  assert.equal(isReadableProjectStore(JSON.stringify({ ...store, activeProjectId: "missing" })), false);
+  assert.throws(() => serializeProjectStore({ ...store, activeProjectId: "missing" }));
+  assert.throws(() => serializeProjectStore({ ...store, projects: [...store.projects, store.projects[0]] }));
 });

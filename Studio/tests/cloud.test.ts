@@ -83,3 +83,13 @@ test("updates require an explicit ID and revision and surface conflicts", async 
   await assert.rejects(api.update("../other", 1, project));
   await assert.rejects(api.update(id, 0, project));
 });
+
+test("invalid local topology cannot replace a cloud revision", async () => {
+  let calls = 0;
+  const fetcher: typeof fetch = async () => { calls++; return new Response(JSON.stringify(remote)); };
+  const api = createCloudClient("/api", async () => "token", fetcher);
+  const invalid = { ...project, topology: { nodes: [], edges: [{ id: "dangling", source: "missing", target: "other", sourceHandle: "1", targetHandle: "2" }] } };
+  await assert.rejects(api.update(id, 1, invalid));
+  await assert.rejects(api.create({ ...project, name: " " }));
+  assert.equal(calls, 0);
+});

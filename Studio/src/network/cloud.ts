@@ -269,7 +269,10 @@ export function createCloudClient(
     return response.json();
   }
   function content(project: Project) {
-    return { name: project.name, topology: snapshotTopology(project.topology), ...(readDossierDetails(project.dossier) ? { dossier: readDossierDetails(project.dossier) } : {}) };
+    if (!project.name.trim() || project.name.length > 128) throw new Error("Nom de projet cloud invalide.");
+    const topology = readTopology(snapshotTopology(project.topology));
+    const dossier = readDossierDetails(project.dossier);
+    return { name: project.name, topology, ...(dossier ? { dossier } : {}) };
   }
   function pathId(id: string) {
     if (

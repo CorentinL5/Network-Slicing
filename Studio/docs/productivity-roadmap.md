@@ -76,6 +76,16 @@ Comparer la durée et les erreurs sur un même scénario (switch VLAN/trunk, rou
 6. Réaliser un pilote avec étudiants, techniciens et prestataires ; mesurer les tâches simples et les projets multisites, collecter les besoins et comparer les tarifs proposés. Valider Paddle Sandbox avant toute facturation réelle.
 7. Vérifier systématiquement les thèmes clair/sombre et les tailles mobiles, améliorer la recherche d'actions, les parcours sans souris et les formulaires longs. Réduire les coûts du chargement initial.
 
+## V0.8.0 — Stabilisation du périmètre
+
+Gel des fonctionnalités. Les priorités suivantes concernent les parcours existants et la correction des défauts.
+
+- Revoir le parcours schéma → équipement → vérification → scripts et dossier. Consolider les interactions clavier, fenêtres, listes et formulaires sur PC et mobile.
+- Vérifier les profils actuels, leur couverture, leurs erreurs et leurs limites. Qualifier les sorties existantes en laboratoire autorisé, par modèle et version, avant intervention.
+- Préserver les données de projet, les révisions, la restauration et l'isolation des accès. Corriger les incohérences reproduites sans étendre les droits.
+- Réduire les duplications visuelles et techniques. Vérifier les thèmes, les performances et les parcours de récupération.
+- Mesurer la productivité sur les scénarios existants. Poursuivre la préproduction et la validation commerciale uniquement après les essais nécessaires.
+
 ## Sécurité
 
 Pas de connexion directe aux équipements. Les scripts sont des propositions contrôlées par profil et version. Une mise à jour réelle requiert une configuration observée, une sauvegarde et un accès de récupération; aucun mot de passe n'est sauvegardé dans les modèles. Les commandes de retour arrière doivent correspondre à un état connu.
