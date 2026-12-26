@@ -29,7 +29,7 @@ issues = None
 if manifest["engine"] == "batfish":
     try:
         from pybatfish.client.session import Session
-        engine_version = importlib.metadata.version("pybatfish")
+        engine_version = "pybatfish " + importlib.metadata.version("pybatfish")
         bf = Session(host="localhost")
         bf.set_network("network-studio-" + uuid.uuid4().hex)
         bf.init_snapshot(str(ROOT / "snapshot"), name="design")
@@ -57,6 +57,12 @@ if manifest["engine"] == "batfish":
         issues = None
 else:
     try:
+        try:
+            version = subprocess.run(["containerlab", "version", "--short"], capture_output=True, check=True, timeout=10).stdout.decode("utf-8").strip()
+            if 0 < len(version) <= 100 and all(32 <= ord(character) != 127 for character in version):
+                engine_version = version
+        except Exception:
+            pass
         # Inspect only the lab identified by this topology file. Never deploy or execute device commands.
         completed = subprocess.run(["containerlab", "inspect", "--topo", str(ROOT / "network-studio.clab.yml"), "--format", "json"], capture_output=True, check=True, timeout=30)
         payload = json.loads(completed.stdout)
@@ -65,10 +71,10 @@ else:
         if not isinstance(payload, list):
             raise ValueError("Unrecognized inspect output")
         for device in manifest["devices"]:
-            matches = [row for row in payload if isinstance(row, dict) and row.get("name") == device.get("containerName") and row.get("lab_name", "network-studio-lab") == "network-studio-lab"]
+            matches = [row for row in payload if isinstance(row, dict) and row.get("name") == device.get("containerName") and row.get("lab_name") == "network-studio-lab" and isinstance(row.get("absLabPath"), str) and pathlib.Path(row["absLabPath"]).resolve() == (ROOT / "network-studio.clab.yml").resolve()]
             if len(matches) != 1:
                 checks.append(result(device, "unknown", "missing-result"))
-            elif matches[0].get("state") == "running" and str(matches[0].get("status", "")).lower() not in ("unhealthy", "starting", "exited"):
+            elif matches[0].get("state") == "running" and not any(state in str(matches[0].get("status", "")).lower() for state in ("unhealthy", "starting", "exited")):
                 checks.append(result(device, "pass", "container-running"))
             else:
                 checks.append(result(device, "fail", "container-not-ready"))

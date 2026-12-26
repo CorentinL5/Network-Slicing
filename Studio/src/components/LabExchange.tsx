@@ -31,7 +31,8 @@ export function LabExchange({ project }: { project: Project }) {
       const contents = mode === "containerlab" ? await exportContainerlab(project, mappings) : await exportBatfish(project);
       const currentRevision = await projectRevision(project);
       const manifest = strFromU8(unzipSync(contents)["LAB-MANIFEST.json"]);
-      await rememberLabPlan(manifest, project, currentRevision);
+      try { await rememberLabPlan(manifest, project, currentRevision); }
+      catch { setNotice(tr("Le manifeste n’a pas pu être enregistré localement. Conservez-le dans le ZIP et importez-le avec le rapport.", "The manifest could not be stored locally. Keep it in the ZIP and import it with the report.")); }
       setRevision(currentRevision); setEngine(mode); setReports(await loadLabReports(project, currentRevision));
       setFile({ url: URL.createObjectURL(new Blob([Uint8Array.from(contents).buffer], { type: "application/zip" })), name: `network-studio-${mode}.zip` });
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
