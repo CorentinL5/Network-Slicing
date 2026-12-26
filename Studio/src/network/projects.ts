@@ -26,6 +26,17 @@ export interface SiteLink {
   target: string;
   transport: "wan" | "internet" | "vpn";
 }
+export interface FlowTest {
+  id: string;
+  name: string;
+  source: string;
+  target: string;
+  protocol: "icmp" | "tcp" | "udp";
+  sourcePort: number;
+  destinationPort: number;
+  expected: "reachable" | "blocked";
+  failureEdge?: string;
+}
 export type Topology = {
   nodes: NetworkNode[];
   edges: Edge[];
@@ -33,6 +44,7 @@ export type Topology = {
   sites?: Site[];
   siteLinks?: SiteLink[];
   physical?: PhysicalPlan;
+  flowTests?: FlowTest[];
 };
 export type ProjectSnapshot = { name: string; topology: Topology; dossier?: DossierDetails };
 export type ProjectVersion = { id: string; label: string; createdAt: string; snapshot: ProjectSnapshot };
@@ -517,7 +529,7 @@ function validFirewall(value: unknown): boolean {
   );
 }
 
-function readDevice(value: unknown): Device {
+export function readDevice(value: unknown): Device {
   if (
     !record(value) ||
     !text(value.vendor) ||
@@ -684,6 +696,7 @@ export function readTopology(value: unknown): Topology {
       fail();
   }
   const siteData = readSites(value, nodes);
+  const flowTests = readFlowTests(value.flowTests);
   if (
     value.physical !== undefined &&
     !validPhysical(value.physical, { nodes, edges, ...siteData })
@@ -708,10 +721,25 @@ export function readTopology(value: unknown): Topology {
         }
       : {}),
     ...siteData,
+    ...(flowTests ? { flowTests } : {}),
     ...(value.physical !== undefined
       ? { physical: value.physical as PhysicalPlan }
       : {}),
   };
+}
+
+export function readFlowTests(value: unknown): FlowTest[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 100 || !value.every(item => record(item) &&
+      text(item.id) && item.id.length > 0 && text(item.name) && item.name.trim().length > 0 && item.name.length <= 120 &&
+      text(item.source) && text(item.target) && item.source !== item.target &&
+      (item.protocol === "icmp" || item.protocol === "tcp" || item.protocol === "udp") &&
+      integer(item.sourcePort, 1, 65535) && integer(item.destinationPort, 1, 65535) &&
+      (item.expected === "reachable" || item.expected === "blocked") && optional(item.failureEdge, text))) fail();
+  if (new Set(value.map(item => item.id)).size !== value.length) fail();
+  return value.map(({ id, name, source, target, protocol, sourcePort, destinationPort, expected, failureEdge }) => ({
+    id, name, source, target, protocol, sourcePort, destinationPort, expected, ...(failureEdge ? { failureEdge } : {}),
+  }));
 }
 
 function readSites(
@@ -778,6 +806,7 @@ function readSites(
 /** Remove React Flow's transient selection and measurement state before saving. */
 export function snapshotTopology(topology: Topology): Topology {
   return {
+    ...(topology.flowTests ? { flowTests: readFlowTests(topology.flowTests) } : {}),
     ...(topology.physical
       ? {
           physical: {

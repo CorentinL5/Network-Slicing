@@ -2,6 +2,9 @@ import { useState } from "react";
 import { Plus, Cable, MapPin, X } from "lucide-react";
 import { sitesOf, siteFor } from "../network/audit";
 import { type Topology, type SiteLink } from "../network/projects";
+import { duplicateSite } from "../network/siteDuplication";
+import { useLanguage } from "../i18n/Language";
+import { FortigateVpnPair } from "./FortigateVpnPair";
 export function SiteManager({
   topology,
   change,
@@ -9,6 +12,12 @@ export function SiteManager({
   topology: Topology;
   change: (next: Topology) => void;
 }) {
+  const { language } = useLanguage();
+  const tr = (fr: string, en: string) => language === "fr" ? fr : en;
+  const [copySource, setCopySource] = useState("");
+  const [copyName, setCopyName] = useState("");
+  const [copyNetwork, setCopyNetwork] = useState("");
+  const [copyWarnings, setCopyWarnings] = useState<string[]>([]);
   const sites = sitesOf(topology),
     links = topology.siteLinks ?? [],
     gateways = topology.nodes.filter((n) =>
@@ -159,6 +168,7 @@ export function SiteManager({
         <Plus size={16} />
         Ajouter un site
       </button>
+      <details className="settings-card"><summary>{tr("Dupliquer un site", "Duplicate a site")}</summary><p className="muted">{tr("Copie les équipements, liaisons internes, baies et paramètres. Les IPv4 locales sont transposées dans la nouvelle plage de même taille. Vérifiez les adresses WAN/IPv6 et recréez les VPN.", "Copies devices, internal links, racks and settings. Local IPv4 values are translated into the new range of the same size. Check WAN/IPv6 addresses and recreate VPNs.")}</p><div className="settings-grid"><label>{tr("Site d’origine", "Source site")}<select value={copySource} onChange={event => setCopySource(event.target.value)}><option value="">{tr("Choisir", "Choose")}</option>{sites.filter(site => site.network).map(site => <option key={site.id} value={site.id}>{site.name} · {site.network}/{site.prefix}</option>)}</select></label><label>{tr("Nom du nouveau site", "New site name")}<input value={copyName} maxLength={120} onChange={event => setCopyName(event.target.value)}/></label><label>{tr("Nouvelle plage IPv4 (réseau)", "New IPv4 range (network)")}<input placeholder="10.20.0.0" value={copyNetwork} onChange={event => setCopyNetwork(event.target.value)}/></label></div><button className="primary" disabled={!copySource || !copyName.trim() || !copyNetwork} onClick={() => { try { const result = duplicateSite(topology, copySource, copyName, copyNetwork); change(result.topology); setCopyWarnings(result.warnings); setError(""); setCopyName(""); setCopyNetwork(""); } catch (e) { setError((e as Error).message); } }}>{tr("Créer la copie", "Create copy")}</button>{copyWarnings.map((warning, index) => <p className="muted" key={index}>{warning}</p>)}</details>
       <h3 className="section-title">Liaisons intersites</h3>
       {links.map((l) => (
         <div className="site-link" key={l.id}>
@@ -224,6 +234,7 @@ export function SiteManager({
         <Cable size={16} />
         Relier les sites
       </button>
+      <FortigateVpnPair topology={topology} change={change}/>
       {error && (
         <p className="error" role="alert">
           {error}

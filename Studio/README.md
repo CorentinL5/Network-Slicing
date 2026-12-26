@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.11)
+# Network Studio v7 (0.7.12)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -106,6 +106,15 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Exercices VLAN/connectivité, DHCP et filtrage DMZ avec projets distincts, objectifs, contrôles logiques automatiques et corrections.
 - Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
 - Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
+
+### V0.7.12 — Recette réseau et productivité multisite
+
+- FortiGate : assistant de VPN bilatéral avec sélecteurs réciproques et contrôle de sous-couche directe avant/après panne. La négociation, les routes et politiques du tunnel restent à qualifier. Candidat CLI SD-WAN 7.4 séparé dans le dossier, avec membres et SLA. La migration des règles et routes existantes reste contrôlée manuellement.
+- Simulation IPv4 : eBGP entre routeurs Cisco directement interconnectés (maximum 12, annonces de réseaux connectés), VRRP IPv4 à deux routeurs Cisco, LACP logique Cisco et NAT source pour un flux ICMP/TCP/UDP. Les temporisations, la redistribution, iBGP, les collisions PAT et la négociation des tunnels ne sont pas modélisés.
+- Plan de recette sauvegardé : flux autorisés ou interdits, scénario de panne, résultats et export CSV. Les résultats indéterminés ne passent pas la recette. Les contrôles logiques déclarés doivent réussir pour un dossier d’intervention.
+- Dépendances DNS, NTP, RADIUS et autres services déclarés : contrôle des fournisseurs et des chemins identifiables, export dans le dossier ZIP. Confirmer l’écoute du service sur l’équipement cible.
+- Bibliothèque locale d’équipements, création depuis un modèle structuré, modifications groupées de ports multiconstructeurs et duplication de sites avec transposition IPv4 locale, baies et liaisons internes. Revoir les adresses hors plage, IPv6 et VPN sur le nouveau site.
+- Comparaison de projets et versions enregistrées, écarts de configuration, candidats de modification et de retour arrière Cisco/FortiGate pour les champs couverts. Les valeurs de référence doivent être confirmées sur les équipements.
 
 ### V0.7.11 — Routage, segmentation et préparation WAN
 

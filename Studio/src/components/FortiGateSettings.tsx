@@ -1,6 +1,6 @@
 import { useLanguage } from "../i18n/Language";
 import type { Device, FirewallSettings } from "../network/model";
-import { fortigateSdwanProcedure, fortigateVpnProcedure } from "../vendors/fortigate";
+import { fortigateSdwanCandidate, fortigateSdwanProcedure, fortigateVpnProcedure } from "../vendors/fortigate";
 
 type Field<T> = {
   key: keyof T;
@@ -130,6 +130,12 @@ export function FortiGateSettings({
     destinationNames = [...objectNames, ...fw.vips.map((vip) => vip.name)];
   const service = device.services ?? {};
   const wans = device.ports.filter(p => p.enabled && p.address && p.zone === "wan");
+  let sdwanCandidate: string | undefined;
+  let sdwanError: string | undefined;
+  if (fw.sdwan) {
+    try { sdwanCandidate = fortigateSdwanCandidate(device); }
+    catch (error) { sdwanError = (error as Error).message; }
+  }
   const setService = (patch: Partial<typeof service>) =>
     change({ services: { ...service, ...patch } });
   return (
@@ -298,6 +304,11 @@ export function FortiGateSettings({
             onChange={event => set("sdwan", { ...fw.sdwan!, latencyMs: Number(event.target.value) })} /></label>
           <label>{t("Perte maximale (%)")}<input type="number" min={0} max={100} value={fw.sdwan.lossPercent}
             onChange={event => set("sdwan", { ...fw.sdwan!, lossPercent: Number(event.target.value) })} /></label>
+          {sdwanError && <p className="error" role="alert">{sdwanError}</p>}
+          {sdwanCandidate && <details><summary>{t("Aperçu CLI SD-WAN")}</summary>
+            <p>{t("Candidat pour une configuration neuve. Vérifiez les identifiants, les routes et les politiques avant application.")}</p>
+            <pre>{sdwanCandidate}</pre>
+          </details>}
           <p>{t("La priorité la plus faible est préférée. Vérifiez la cible depuis chaque lien.")}</p>
         </>}
         <ol>{fortigateSdwanProcedure.map((step, i) => <li key={i}>{t(step)}</li>)}</ol>

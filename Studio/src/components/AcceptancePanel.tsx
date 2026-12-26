@@ -1,0 +1,42 @@
+import { useState } from "react";
+import { useLanguage } from "../i18n/Language";
+import { checkServiceDependencies, createFlowTest, flowTestCsv, runFlowTests } from "../network/acceptanceTests";
+import type { FlowTest, Topology } from "../network/projects";
+import { checkVpnUnderlay } from "../network/fortigateWan";
+
+export function AcceptancePanel({ topology, change, download }: { topology: Topology; change: (next: Topology) => void; download: (name: string, value: string) => void }) {
+  const { language } = useLanguage();
+  const tr = (fr: string, en: string) => language === "fr" ? fr : en;
+  const [draft, setDraft] = useState<Omit<FlowTest, "id">>({ name: "", source: "", target: "", protocol: "icmp", sourcePort: 49152, destinationPort: 443, expected: "reachable" });
+  const [results, setResults] = useState<ReturnType<typeof runFlowTests> | null>(null);
+  const [services, setServices] = useState<ReturnType<typeof checkServiceDependencies> | null>(null);
+  const [error, setError] = useState("");
+  const endpoints = topology.nodes.filter(node => !["switch", "ap"].includes(node.data.kind));
+  const name = (id: string) => topology.nodes.find(node => node.id === id)?.data.hostname ?? id;
+  const patch = (value: Partial<typeof draft>) => { setDraft(current => ({ ...current, ...value })); setError(""); };
+  const status = (value: string) => value === "pass" ? tr("Réussi", "Passed") : value === "fail" ? tr("Échec", "Failed") : value === "reachable" ? tr("Chemin possible", "Path possible") : value === "blocked" ? tr("Bloqué", "Blocked") : tr("Indéterminé", "Unknown");
+  function add() {
+    try {
+      if ((topology.flowTests?.length ?? 0) >= 100) throw new Error(tr("Limite de 100 contrôles.", "Limit of 100 checks."));
+      change({ ...topology, flowTests: [...(topology.flowTests ?? []), createFlowTest(draft)] });
+      patch({ name: "" }); setResults(null); setServices(null);
+    } catch (e) { setError((e as Error).message); }
+  }
+  return <div className="site-manager">
+    <p className="muted">{tr("Déclarez les communications attendues, y compris les refus et les pannes, entre équipements ayant une seule interface IPv4 active. Un résultat indéterminé ne valide pas un test. Les contrôles logiques doivent être complétés sur le matériel.", "Declare expected communications, including denials and failures, between devices with one active IPv4 interface. Unknown results do not pass a test. Complete logical checks on the target equipment.")}</p>
+    <section className="settings-card"><h3>{tr("Nouveau contrôle", "New check")}</h3><div className="settings-grid">
+      <label>{tr("Nom", "Name")}<input value={draft.name} maxLength={120} onChange={event => patch({ name: event.target.value })}/></label>
+      {(["source", "target"] as const).map(field => <label key={field}>{field === "source" ? tr("Source", "Source") : tr("Destination", "Destination")}<select value={draft[field]} onChange={event => patch({ [field]: event.target.value })}><option value="">{tr("Choisir", "Choose")}</option>{endpoints.map(node => <option key={node.id} value={node.id}>{node.data.hostname}</option>)}</select></label>)}
+      <label>{tr("Protocole", "Protocol")}<select value={draft.protocol} onChange={event => patch({ protocol: event.target.value as FlowTest["protocol"] })}><option value="icmp">ICMP</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+      {draft.protocol !== "icmp" && <><label>{tr("Port source", "Source port")}<input type="number" min={1} max={65535} value={draft.sourcePort} onChange={event => patch({ sourcePort: Number(event.target.value) })}/></label><label>{tr("Port destination", "Destination port")}<input type="number" min={1} max={65535} value={draft.destinationPort} onChange={event => patch({ destinationPort: Number(event.target.value) })}/></label></>}
+      <label>{tr("Résultat attendu", "Expected result")}<select value={draft.expected} onChange={event => patch({ expected: event.target.value as FlowTest["expected"] })}><option value="reachable">{tr("Autorisé", "Allowed")}</option><option value="blocked">{tr("Bloqué", "Blocked")}</option></select></label>
+      <label>{tr("Liaison en panne", "Failed link")}<select value={draft.failureEdge ?? ""} onChange={event => patch({ failureEdge: event.target.value || undefined })}><option value="">{tr("Aucune", "None")}</option>{topology.edges.map(edge => <option key={edge.id} value={edge.id}>{name(edge.source)} / {edge.sourceHandle} ↔ {name(edge.target)} / {edge.targetHandle}</option>)}</select></label>
+    </div><button className="secondary" onClick={add}>{tr("Ajouter au plan de recette", "Add to acceptance plan")}</button></section>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="modal-actions"><button className="primary" disabled={!topology.flowTests?.length} onClick={() => setResults(runFlowTests(topology))}>{tr("Exécuter les contrôles", "Run checks")}</button><button className="secondary" disabled={!topology.flowTests?.length} onClick={() => download("RECETTE-FLUX.csv", flowTestCsv(topology))}>{tr("Exporter CSV", "Export CSV")}</button></div>
+    {results && <p role="status">{results.filter(item => item.outcome === "pass").length}/{results.length} {tr("contrôles réussis", "checks passed")}</p>}
+    {(topology.flowTests ?? []).map(test => { const result = results?.find(item => item.test.id === test.id); return <article className="settings-card" key={test.id}><div className="card-title"><strong>{test.name}</strong><button className="danger" onClick={() => { change({ ...topology, flowTests: topology.flowTests?.filter(item => item.id !== test.id) }); setResults(null); }}>{tr("Supprimer", "Remove")}</button></div><p>{name(test.source)} → {name(test.target)} · {test.protocol.toUpperCase()}{test.protocol !== "icmp" ? `:${test.destinationPort}` : ""} · {status(test.expected)}</p>{result && <p role="status"><strong>{status(result.outcome)}</strong> · {result.result.message}</p>}</article>; })}
+    <section className="settings-card"><h3>{tr("Dépendances des services réseau", "Network service dependencies")}</h3><p className="muted">{tr("Contrôle des fournisseurs déclarés et des chemins IP identifiables. L’écoute du service reste à tester.", "Check declared providers and identifiable IP paths. Verify service availability on the target.")}</p><button className="secondary" onClick={() => setServices(checkServiceDependencies(topology))}>{tr("Analyser les dépendances", "Check dependencies")}</button>{services && (services.length ? services.map((item, index) => <p key={index}><strong>{item.consumer} → {item.provider}</strong> · {item.dependency.reason} · {status(item.status)}<br/>{item.message}</p>) : <p>{tr("Aucune dépendance déclarée.", "No declared dependencies.")}</p>)}</section>
+    {topology.siteLinks?.some(link => link.transport === "vpn") && <section className="settings-card"><h3>{tr("Sous-couche VPN et scénario de panne", "VPN underlay and failure scenario")}</h3><p className="muted">{tr("Les sélecteurs doivent être réciproques. Le contrôle observe la liaison IPv4 directe entre les WAN, avant et après la panne sélectionnée. L’état IKE, les routes et politiques du tunnel nécessitent une recette réelle.", "Selectors must be reciprocal. This check observes direct IPv4 WAN connectivity before and after the selected failure. IKE, tunnel routes and policies require device testing.")}</p>{checkVpnUnderlay(topology, draft.failureEdge).map((link, index) => <div key={index}><strong>{link.label}</strong>{link.tunnels.length ? link.tunnels.map((tunnel, i) => <p key={i}>{tunnel.name} · {tunnel.local} ↔ {tunnel.remote}<br/>{tr("WAN direct avant", "Direct WAN before")} {tunnel.baseline ? tr("possible", "possible") : tr("indéterminé", "unknown")} · {tr("après", "after")} {tunnel.after ? tr("possible", "possible") : tr("indéterminé", "unknown")}</p>) : <p>{tr("Aucune paire réciproque identifiée.", "No reciprocal pair identified.")}</p>}</div>)}</section>}
+  </div>;
+}

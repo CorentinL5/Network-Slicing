@@ -22,6 +22,14 @@ Faire gagner du temps pour un équipement seul et pour un projet multisite. La c
 
 Comparer la durée et les erreurs sur un même scénario (switch VLAN/trunk, routeur OSPF, modification de règle de pare-feu) entre préparation manuelle et Studio. Le premier objectif est une configuration de switch courante en moins d'une minute après familiarisation. Mesurer avec des techniciens, sans annoncer un gain avant les essais.
 
+## V0.7.13 — Qualification et mise en service professionnelle
+
+- Modéliser les interfaces de tunnel, routes, politiques IPsec et SD-WAN de manière explicite, puis vérifier les flux aller et retour et l'isolation en cas de panne. Étendre les contrôles de NAT/PAT, VRRP, LACP et BGP aux cas multiconstructeurs documentés.
+- Ajouter une exécution reproductible des scénarios de recette dans un laboratoire autorisé, avec résultats horodatés, modèle, firmware et paramètres d'essai. Intégrer la preuve au dossier client et distinguer l'analyse logique du test réel.
+- Renforcer la validation des configurations par parseurs indépendants, étendre les modifications ciblées et les retours arrière, et garantir un blocage explicite en cas de fonction non prise en charge.
+- Mesurer la productivité sur des installations réelles et raccourcir les opérations courantes. Étendre progressivement les constructeurs à partir de profils qualifiés et de demandes de techniciens.
+- Préparer l'offre Pro avec gestion des dossiers clients, collaboration, droits d'accès, sauvegardes chiffrées, isolation des comptes et audit de sécurité avant ouverture publique.
+
 ## Sécurité
 
 Pas de connexion directe aux équipements. Les scripts sont des propositions contrôlées par profil et version. Une mise à jour réelle requiert une configuration observée, une sauvegarde et un accès de récupération; aucun mot de passe n'est sauvegardé dans les modèles. Les commandes de retour arrière doivent correspondre à un état connu.

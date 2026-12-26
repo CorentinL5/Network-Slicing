@@ -13,6 +13,8 @@ import { vendors } from "../vendors/index.ts";
 import { verificationCommands } from "./verification.ts";
 import { siteFor, sitesOf, auditTopology } from "./audit.ts";
 
+const configurationFilename = /^[a-zA-Z][a-zA-Z0-9_-]*\.[a-zA-Z0-9]+$/;
+
 function clientConfig(device: Device): Configuration {
   if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(device.hostname))
     throw new Error("Nom de poste invalide.");
@@ -136,7 +138,7 @@ export function prepareDeployment(topology: Topology) {
   for (const { configuration } of devices) {
     if (!configuration) continue;
     const filename = configuration.filename.toLowerCase();
-    if (!/^[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z0-9]+$/.test(configuration.filename) || filenames.has(filename))
+    if (!configurationFilename.test(configuration.filename) || filenames.has(filename))
       findings.push({ severity: "error", message: `Nom de fichier invalide ou en double : ${configuration.filename}` });
     filenames.add(filename);
   }
@@ -174,7 +176,7 @@ export function createConfigurationFiles(
   const files: Record<string, Uint8Array> = Object.create(null);
   for (const config of configs) {
     if (
-      !/^[a-zA-Z][a-zA-Z0-9-]*\.[a-zA-Z0-9]+$/.test(config.filename) ||
+      !configurationFilename.test(config.filename) ||
       files[config.filename] ||
       [
         "DEPLOIEMENT.md",
@@ -185,6 +187,13 @@ export function createConfigurationFiles(
     )
       throw new Error("Nom de fichier de configuration invalide.");
     files[config.filename] = strToU8(config.text);
+    const attachments = expectedByName.get(config.filename)?.attachments ?? [];
+    for (const attachment of attachments) {
+      const path = `candidates/${attachment.filename}`;
+      if (!configurationFilename.test(attachment.filename) || files[path])
+        throw new Error("Nom de fichier candidat invalide.");
+      files[path] = strToU8(attachment.text);
+    }
   }
   files["DEPLOIEMENT.md"] = strToU8(
     "# Configurations réseau — guide pas à pas\n\n" +
@@ -212,6 +221,7 @@ export function createConfigurationFiles(
         ),
         `- Modèle : ${entry.device.model ?? entry.device.vendor} · Version : ${entry.device.firmware ?? "à vérifier"}`,
         `- Livrable : ${config.filename} (${output}${edited.has(config.filename) ? ", modifié manuellement" : ""})`,
+        ...(config.attachments ?? []).map(attachment => `- Candidat à valider séparément : candidates/${attachment.filename}.`),
         ...project.topology.edges.filter((edge) => edge.source === entry.id || edge.target === entry.id).map((edge) => {
           const outgoing = edge.source === entry.id;
           const peer = project.topology.nodes.find((node) => node.id === (outgoing ? edge.target : edge.source));

@@ -5,6 +5,7 @@ import type { Topology } from "./projects.ts";
 import { summarizePhysical } from "./physical.ts";
 import { buildDeploymentDependencies } from "./deploymentDependencies.ts";
 import { parseIpv6Cidr } from "./ipv6.ts";
+import { flowTestBlockers } from "./acceptanceTests.ts";
 
 export const capabilityLabels: Record<Capability, string> = {
   ipv4: "Adressage IPv4", vlan: "VLAN", trunk: "Trunk", interVlan: "Routage inter-VLAN",
@@ -137,7 +138,7 @@ export function interventionEvidenceBlockers(
 }
 
 export function interventionDesignBlockers(topology: Topology, graph = buildDeploymentDependencies(topology)): string[] {
-  const messages: string[] = [];
+  const messages: string[] = flowTestBlockers(topology);
   if (graph.unresolved.length)
     messages.push("Arbitrez les dépendances circulaires ou non résolues avant l’intervention.");
   const physicalBlockers = new Set(["rack-bounds", "rack-overlap", "medium", "poe-port", "poe-budget"]);

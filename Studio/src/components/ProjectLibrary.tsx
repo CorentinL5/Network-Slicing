@@ -5,8 +5,9 @@ import { Modal } from "./Modal";
 import type { Project, ProjectStore } from "../network/projects";
 import { assignFolder, moveProject, purgeProject, removeProjectVersion, restoreProjectVersion, saveProjectVersion, type ProjectLocation } from "../network/projectLibrary";
 import "./ProjectLibrary.css";
+import { architectureChangeReport, compareArchitectures } from "../network/architectureComparison";
 
-export function ProjectLibrary({ store, close, change, open, backup, blank, error }: {
+export function ProjectLibrary({ store, close, change, open, backup, blank, error, download }: {
   store: ProjectStore;
   close: () => void;
   change: (update: (store: ProjectStore) => ProjectStore) => boolean;
@@ -14,6 +15,7 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
   backup: (project: Project) => void;
   blank: () => Project;
   error: string;
+  download: (name: string, value: string) => void;
 }) {
   const { language } = useLanguage();
   const t = (fr: string, en: string) => language === "fr" ? fr : en;
@@ -22,9 +24,13 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
   const [selectedId, setSelectedId] = useState(store.activeProjectId);
   const [folder, setFolder] = useState(store.projects.find(project => project.id === store.activeProjectId)?.folder ?? "");
   const [versionName, setVersionName] = useState("");
+  const [comparisonId, setComparisonId] = useState("");
   const [confirm, setConfirm] = useState<{ type: "purge" | "version"; id: string }>();
   const projects = store[location] ?? [];
   const selected = projects.find(project => project.id === selectedId);
+  const references = selected ? [...store.projects.filter(project => project.id !== selected.id).map(project => ({ id: `project:${project.id}`, label: project.name, topology: project.topology })), ...(selected.versions ?? []).map(version => ({ id: `version:${version.id}`, label: version.label, topology: version.snapshot.topology }))] : [];
+  const reference = references.find(item => item.id === comparisonId);
+  const comparison = selected && reference ? compareArchitectures(reference.topology, selected.topology) : undefined;
   const normalized = query.trim().toLocaleLowerCase();
   const filtered = projects.filter(project => `${project.name} ${project.folder ?? ""} ${project.dossier?.client ?? ""}`.toLocaleLowerCase().includes(normalized));
   const groups = [...new Set(filtered.map(project => project.folder ?? ""))].sort((a, b) => a.localeCompare(b));
@@ -38,6 +44,7 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
     setSelectedId(project?.id ?? "");
     setFolder(project?.folder ?? "");
     setVersionName("");
+    setComparisonId("");
     setConfirm(undefined);
   }
   function move(to: ProjectLocation) {
@@ -106,6 +113,7 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
                   }}>{t("Confirmer", "Confirm")}</button></div></div>}
                 </div>)}
               </section>
+              <section className="library-history"><h3>{t("Comparer les architectures", "Compare architectures")}</h3><label>{t("Référence", "Reference")}<select value={comparisonId} onChange={event => setComparisonId(event.target.value)}><option value="">{t("Sélectionner un projet ou une version", "Choose a project or version")}</option>{references.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>{comparison && reference && <><p>{t("Équipements", "Devices")} +{comparison.added.length} / −{comparison.removed.length} · {comparison.changed.length} {t("modifiés", "changed")} · {t("Liaisons", "Links")} +{comparison.addedLinks} / −{comparison.removedLinks}</p>{comparison.added.length > 0 && <p>+ {comparison.added.join(", ")}</p>}{comparison.removed.length > 0 && <p>− {comparison.removed.join(", ")}</p>}{comparison.changed.map(item => <p key={item.id}>{item.after.hostname} · {item.fields.join(", ")}</p>)}{comparison.changedSections.length > 0 && <p>{comparison.changedSections.join(", ")}</p>}<button className="secondary" onClick={() => download("COMPARAISON-ARCHITECTURES.md", architectureChangeReport(reference.topology, selected.topology))}>{t("Exporter les écarts et candidats de modification", "Export differences and change candidates")}</button></>}</section>
             </>}
           </>}
         </section>

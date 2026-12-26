@@ -321,5 +321,44 @@ test("Cisco source NAT ICMP uses translated return address without internal rout
   const result = simulatePing(topology, "PC1", "PC2");
   assert.equal(result.status, "reachable");
   assert.ok(result.decisions?.some(step => step.method === "SNAT" && step.nextHop === "10.0.0.1"));
-  assert.equal(simulateFlow(topology, "PC1", "PC2", { protocol: "tcp", sourcePort: 49152, destinationPort: 443 }).status, "unknown");
+  assert.equal(simulateFlow(topology, "PC1", "PC2", { protocol: "tcp", sourcePort: 49152, destinationPort: 443 }).status, "reachable");
+  assert.equal(simulateFlow(topology, "PC1", "PC2", { protocol: "udp", sourcePort: 49152, destinationPort: 53 }).status, "reachable");
+});
+
+test("three-router eBGP propagates connected prefixes and fails when the transit link is lost", () => {
+  const topology = routed(), [a, b] = topology.nodes;
+  const transit = node("R3", "router");
+  Object.assign(transit.data.ports[0], { address: "10.0.0.2", prefix: 30 });
+  Object.assign(transit.data.ports[1], { address: "10.0.0.5", prefix: 30 });
+  Object.assign(b.data.ports[1], { address: "10.0.0.6", prefix: 30 });
+  topology.nodes.push(transit);
+  topology.edges = [...topology.edges.slice(0, 2), link(a, 1, transit, 0), link(transit, 1, b, 1)];
+  a.data.bgp = { asn: 65001, neighbors: [{ address: "10.0.0.2", asn: 65003 }], networks: [{ address: "192.168.10.0", prefix: 24 }] };
+  b.data.bgp = { asn: 65002, neighbors: [{ address: "10.0.0.5", asn: 65003 }], networks: [{ address: "192.168.20.0", prefix: 24 }] };
+  transit.data.bgp = { asn: 65003, neighbors: [{ address: "10.0.0.1", asn: 65001 }, { address: "10.0.0.6", asn: 65002 }], networks: [] };
+  const result = simulatePing(topology, "PC1", "PC2");
+  assert.equal(result.status, "reachable");
+  assert.ok(result.path.includes("R3"));
+  assert.equal(simulateLinkFailure(topology, "PC1", "PC2", topology.edges[2].id).after.status, "blocked");
+});
+
+test("VRRP elects the reachable backup gateway after loss of the preferred LAN link", () => {
+  const a = node("R1", "router"), b = node("R2", "router"), lan = node("LAN", "switch"), remote = node("REMOTE", "switch"), client = pc("PC1", "192.168.10.10", "192.168.10.254"), target = pc("PC2", "192.168.20.10", "192.168.20.2");
+  for (const [router, suffix] of [[a, 1], [b, 2]] as const) {
+    Object.assign(router.data.ports[0], { address: `192.168.10.${suffix}` });
+    Object.assign(router.data.ports[1], { address: `192.168.20.${suffix}` });
+    router.data.vrrp = [{ interface: router.data.ports[0].name, group: 10, virtualIp: "192.168.10.254", priority: suffix === 1 ? 150 : 100 }];
+  }
+  const topology: Topology = { nodes: [a, b, lan, remote, client, target], edges: [link(a, 0, lan, 0), link(b, 0, lan, 1), link(client, 0, lan, 2), link(a, 1, remote, 0), link(b, 1, remote, 1), link(target, 0, remote, 2)] };
+  const result = simulateLinkFailure(topology, client.id, target.id, topology.edges[0].id);
+  assert.equal(result.before.status, "reachable"); assert.ok(result.before.path.includes("R1"));
+  assert.equal(result.after.status, "reachable"); assert.ok(result.after.path.includes("R2"));
+});
+
+test("LACP logical bundle preserves connectivity with one member and loses it with both", () => {
+  const a = node("SW1", "switch"), b = node("SW2", "switch"), client = pc("PC1", "192.168.1.10", ""), target = pc("PC2", "192.168.1.20", "");
+  for (const sw of [a, b]) sw.data.bundles = [{ id: 1, ports: sw.data.ports.slice(0, 2).map(port => port.name) }];
+  const topology: Topology = { nodes: [a, b, client, target], edges: [link(a, 0, b, 0), link(a, 1, b, 1), link(client, 0, a, 2), link(target, 0, b, 2)] };
+  assert.equal(simulateLinkFailure(topology, client.id, target.id, topology.edges[0].id).after.status, "reachable");
+  assert.equal(simulatePing({ ...topology, edges: topology.edges.slice(2) }, client.id, target.id).status, "blocked");
 });

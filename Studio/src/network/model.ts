@@ -169,6 +169,7 @@ export interface Configuration {
   filename: string;
   text: string;
   instructions?: string;
+  attachments?: { filename: string; text: string }[];
 }
 export interface VendorAdapter {
   id: string;

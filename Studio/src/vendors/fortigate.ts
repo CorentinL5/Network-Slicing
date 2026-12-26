@@ -92,6 +92,49 @@ export function validateFortigateSdwan(device: Device) {
     throw new Error("SD-WAN : seuil de latence ou de perte invalide.");
 }
 
+/** FortiOS 7.4 candidate for a new SD-WAN configuration. Review existing IDs first. */
+export function fortigateSdwanCandidate(device: Device): string | undefined {
+  const plan = device.firewall?.sdwan;
+  if (!plan) return undefined;
+  if (device.vendor !== "fortinet" || device.kind !== "firewall")
+    throw new Error("SD-WAN : profil FortiGate requis.");
+  validateFortigateSdwan(device);
+  const members = [...plan.members].sort((a, b) => a.priority - b.priority);
+  if (members.some(member => !/^port[1-9][0-9]*$/.test(member.interface)))
+    throw new Error("SD-WAN : nom d'interface physique invalide.");
+  const ids = members.map((_, index) => index + 1).join(" ");
+  const lines = [
+    "# FortiOS 7.4 - candidat SD-WAN pour une configuration neuve.",
+    "# Vérifiez les identifiants, les membres existants et l'accès de secours avant application.",
+    "# Migrez ensuite les routes et politiques physiques vers virtual-wan-link.",
+    "config system sdwan", " set status enable", " config members",
+  ];
+  members.forEach((member, index) => lines.push(
+    `  edit ${index + 1}`, `   set interface "${member.interface}"`,
+    `   set gateway ${member.gateway}`, '   set zone "virtual-wan-link"', "  next",
+  ));
+  lines.push(
+    " end", " config health-check", '  edit "NS_SLA"',
+    '   set protocol ping', `   set server "${plan.probeTarget}"`, `   set members ${ids}`,
+    "   config sla", "    edit 1", "     set link-cost-factor latency packet-loss",
+    `     set latency-threshold ${plan.latencyMs}`, `     set packetloss-threshold ${plan.lossPercent}`,
+    "    next", "   end", "  next", " end", " config service", "  edit 1",
+    '   set name "NS_WAN"', "   set mode sla", '   set src "all"', '   set dst "all"',
+    "   config sla", '    edit "NS_SLA"', "     set id 1", "    next", "   end",
+    `   set priority-members ${ids}`, "  next", " end", "end", "",
+  );
+  const defaultRoutes = (device.routes ?? []).filter(route => route.network === "0.0.0.0" && route.prefix === 0 && members.some(member => member.gateway === route.nextHop));
+  if (defaultRoutes.length === members.length && members.every(member => defaultRoutes.some(route => route.nextHop === member.gateway))) {
+    lines.push(
+      "# Candidat de route par défaut. Vérifiez les routes physiques avant activation.",
+      "config router static", " edit 9000", '  set sdwan-zone "virtual-wan-link"',
+      "  set dst 0.0.0.0 0.0.0.0", "  set distance 1", " next", "end", "",
+    );
+  }
+  lines.push("# Migrez les politiques physiques vers virtual-wan-link après revue de leur portée.", "");
+  return lines.join("\n");
+}
+
 export const fortigateAdapter: VendorAdapter = {
   id: "fortinet",
   name: "Fortinet FortiGate / FortiOS 7.4",
@@ -527,10 +570,18 @@ export const fortigateAdapter: VendorAdapter = {
       );
       instructions += ` SNMPv3 : dans System > SNMP, activez SNMP et créez l’utilisateur ${username} avec le niveau auth-priv. Saisissez séparément les secrets d’authentification et de confidentialité. Limitez les requêtes et notifications au gestionnaire ${manager}. Sur l’interface de gestion, autorisez SNMP sans retirer les accès existants. Documentation : https://docs.fortinet.com/document/fortigate/7.4.0/cli-reference/55620/config-system-snmp-user`;
     }
+    const candidate = fortigateSdwanCandidate(device);
+    if (candidate) {
+      instructions += "\n\nCandidat CLI SD-WAN dans le fichier séparé joint au dossier. " +
+        "Vérifiez les identifiants existants, puis migrez les routes et politiques vers virtual-wan-link. " +
+        "La migration et les contrôles doivent être réalisés sur un équipement de test.\n" +
+        "Documentation : https://docs.fortinet.com/document/fortigate/7.4.0/administration-guide/810981/sd-wan-segmentation-over-a-single-overlay";
+    }
     return {
       filename: `${device.hostname}.conf`,
       text: lines.join("\n") + "\n",
       instructions,
+      ...(candidate ? { attachments: [{ filename: `${device.hostname}-sdwan-candidat.conf`, text: candidate }] } : {}),
     };
   },
 };

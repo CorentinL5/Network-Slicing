@@ -159,6 +159,17 @@ function linkPath(
     }
   }
 }
+
+/** Check a directly connected IPv4 underlay through the modeled L2 switches. */
+export function hasDirectIpv4Adjacency(topology: Topology, sourceId: string, sourcePort: string, targetId: string, targetPort: string): boolean {
+  try {
+    const all = endpoints(topology);
+    const source = all.find(endpoint => endpoint.node.id === sourceId && endpoint.port.name === sourcePort && endpoint.tag === 0);
+    const target = all.find(endpoint => endpoint.node.id === targetId && endpoint.port.name === targetPort && endpoint.tag === 0);
+    return Boolean(source && target && source.address !== target.address && source.prefix === target.prefix &&
+      contains(source, target.address) && contains(target, source.address) && linkPath(topology, source, target));
+  } catch { return false; }
+}
 function resolveEndpoints(topology: Topology): Endpoint[] {
   const list = endpoints(topology);
   const used = new Set(list.map((e) => e.address).filter(Boolean));
@@ -198,6 +209,7 @@ function resolveEndpoints(topology: Topology): Endpoint[] {
   }
   return list;
 }
+
 
 /** Model a Cisco IPv4 relay using its configured interface address as giaddr.
  * Dynamic routing, NAT, overlay and local firewall processing require other checks.
@@ -437,22 +449,102 @@ function aclAllows(endpoint: Endpoint, source: string, destination: string, prob
   return rule?.action === "permit";
 }
 
-/** Limit BGP to two directly connected eBGP peers advertising connected prefixes. */
+/** Limit BGP to reciprocal, directly connected Cisco eBGP sessions. */
 function supportedBgp(topology: Topology, all: Endpoint[]) {
   const peers = topology.nodes.filter(node => node.data.bgp);
-  if (!peers.length) return true;
-  if (peers.length !== 2) return false;
-  return peers.every((node, i) => {
-    const bgp = node.data.bgp!, other = peers[1 - i], remote = other.data.bgp!;
-    if (node.data.vendor !== "cisco" || node.data.kind !== "router" || node.data.ospf || node.data.routes?.length || node.data.ports.some(port => port.vrf) || !Number.isInteger(bgp.asn) || bgp.asn < 1 || bgp.asn > 4294967295 || bgp.asn === remote.asn || bgp.neighbors.length !== 1 || !bgp.networks.length) return false;
-    const localPort = all.find(e => e.node.id === node.id && e.address === remote.neighbors[0]?.address);
-    const remotePort = all.find(e => e.node.id === other.id && e.address === bgp.neighbors[0].address);
-    if (!localPort || !remotePort || localPort.port.aclIn || remotePort.port.aclIn || localPort.port.vrf || remotePort.port.vrf || localPort.tag || remotePort.tag || !contains(localPort, remotePort.address) || !contains(remotePort, localPort.address) || bgp.neighbors[0].asn !== remote.asn) return false;
+  if (peers.length > 12) return false;
+  return peers.every(node => {
+    const bgp = node.data.bgp!;
+    if (node.data.vendor !== "cisco" || node.data.kind !== "router" || node.data.ospf || node.data.routes?.length || node.data.ports.some(port => port.vrf) || !Number.isInteger(bgp.asn) || bgp.asn < 1 || bgp.asn > 4294967295 || !bgp.neighbors.length || new Set(bgp.neighbors.map(n => n.address)).size !== bgp.neighbors.length) return false;
+    for (const neighbor of bgp.neighbors) {
+      const remotePort = all.find(e => e.address === neighbor.address && e.node.id !== node.id);
+      const remote = remotePort?.node.data.bgp;
+      if (!remotePort || !remote || remote.asn !== neighbor.asn || remote.asn === bgp.asn || remotePort.tag || remotePort.port.aclIn) return false;
+      const localPort = all.find(e => e.node.id === node.id && remote.neighbors.some(n => n.address === e.address && n.asn === bgp.asn) && contains(e, remotePort.address) && contains(remotePort, e.address));
+      if (!localPort || localPort.tag || localPort.port.aclIn) return false;
+    }
     return bgp.networks.every(network => {
       validateNetwork(network.address, network.prefix);
       return all.some(e => e.node.id === node.id && !e.port.vrf && e.prefix === network.prefix && contains(network, e.address));
     });
   });
+}
+
+/** Propagate connected advertisements over reciprocal eBGP sessions. */
+function bgpHop(topology: Topology, all: Endpoint[], own: Endpoint[], destination: string): Hop | undefined {
+  const neighborEndpoint = (out: Endpoint, neighbor: string) => all.find(e => e.address === neighbor && e.node.id !== out.node.id && e.node.data.bgp?.neighbors.some(peer => peer.address === out.address && peer.asn === out.node.data.bgp?.asn) && contains(out, e.address) && contains(e, out.address) && linkPath(topology, out, e));
+  const queue: { out: Endpoint; remote: Endpoint; first: Hop; asPath: number[] }[] = [];
+  for (const out of own) for (const neighbor of out.node.data.bgp?.neighbors ?? []) {
+    const remote = neighborEndpoint(out, neighbor.address);
+    if (remote?.node.data.bgp) queue.push({ out, remote, first: { endpoint: out, next: remote }, asPath: [out.node.data.bgp!.asn] });
+  }
+  const candidates: { first: Hop; prefix: number; length: number }[] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < queue.length; index++) {
+    const { remote, first, asPath } = queue[index];
+    const bgp = remote.node.data.bgp!;
+    if (asPath.includes(bgp.asn)) continue;
+    const key = JSON.stringify([remote.node.id, first.next.node.id, [...asPath].sort()]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    for (const network of bgp.networks) if (contains(network, destination))
+      candidates.push({ first, prefix: network.prefix, length: asPath.length });
+    const local = all.filter(e => e.node.id === remote.node.id);
+    for (const out of local) for (const neighbor of bgp.neighbors) {
+      const next = neighborEndpoint(out, neighbor.address);
+      if (next?.node.data.bgp && !asPath.includes(next.node.data.bgp.asn))
+        queue.push({ out, remote: next, first, asPath: [...asPath, bgp.asn] });
+    }
+  }
+  candidates.sort((a, b) => b.prefix - a.prefix || a.length - b.length);
+  return candidates[0]?.first;
+}
+
+/** Model a single IPv4 VRRP group on a shared LAN with two Cisco routers. */
+function supportedVrrp(all: Endpoint[], topology: Topology): boolean {
+  const groups = new Map<string, Endpoint[]>();
+  for (const node of topology.nodes) for (const group of node.data.vrrp ?? []) {
+    const endpoint = all.find(e => e.node.id === node.id && e.port.name === group.interface && !e.tag);
+    if (node.data.vendor !== "cisco" || node.data.kind !== "router" || !endpoint || endpoint.port.vrf ||
+        !Number.isInteger(group.priority) || group.priority < 1 || group.priority > 254 ||
+        !Number.isInteger(group.group) || group.group < 1 || group.group > 255 ||
+        !contains(endpoint, group.virtualIp) || all.some(e => e.address === group.virtualIp)) return false;
+    validateHost(group.virtualIp, endpoint.prefix);
+    const key = JSON.stringify([group.group, group.virtualIp]);
+    groups.set(key, [...(groups.get(key) ?? []), endpoint]);
+  }
+  return [...groups.values()].every(group => group.length === 2 && group[0].node.id !== group[1].node.id &&
+    group[0].prefix === group[1].prefix && contains(group[0], group[1].address));
+}
+
+/** Check each modeled LACP member connects to a member of the same peer bundle. */
+function supportedBundles(topology: Topology): boolean {
+  for (const node of topology.nodes) for (const bundle of node.data.bundles ?? []) {
+    if (node.data.vendor !== "cisco" || node.data.kind !== "switch" || bundle.ports.length < 2) return false;
+    let peerBundle: string | undefined;
+    let portProfile: string | undefined;
+    for (const name of bundle.ports) {
+      const port = node.data.ports.find(p => p.name === name);
+      if (!port?.enabled || port.mode === "routed") return false;
+      const profile = JSON.stringify([port.mode, port.vlan, port.allowedVlans, port.nativeVlan ?? 1]);
+      if (portProfile && portProfile !== profile) return false;
+      portProfile = profile;
+      const edges = topology.edges.filter(edge => (edge.source === node.id && edge.sourceHandle === name) ||
+        (edge.target === node.id && edge.targetHandle === name));
+      // A disconnected member is a failed link in the failure scenario.
+      if (!edges.length) continue;
+      if (edges.length !== 1) return false;
+      const edge = edges[0], forward = edge.source === node.id;
+      const peer = topology.nodes.find(n => n.id === (forward ? edge.target : edge.source));
+      const peerPort = forward ? edge.targetHandle : edge.sourceHandle;
+      const other = peer?.data.bundles?.find(b => b.ports.includes(peerPort ?? ""));
+      if (!peer || peer.data.vendor !== "cisco" || peer.data.kind !== "switch" || !other) return false;
+      const identity = JSON.stringify([peer.id, other.id]);
+      if (peerBundle && peerBundle !== identity) return false;
+      peerBundle = identity;
+    }
+  }
+  return true;
 }
 function walk(
   topology: Topology,
@@ -481,14 +573,22 @@ function walk(
     status,
     decisions,
   });
-  const peer = (out: Endpoint, address: string) =>
-    all.find(
+  const peer = (out: Endpoint, address: string) => {
+    const direct = all.find(
       (e) =>
         e.address === address &&
         e.node.id !== out.node.id &&
         contains(out, address) &&
         linkPath(topology, out, e),
     );
+    if (direct) return direct;
+    return all.filter(e => e.node.id !== out.node.id && e.node.data.vrrp?.some(group =>
+      group.interface === e.port.name && group.virtualIp === address) && contains(out, address) && linkPath(topology, out, e))
+      .sort((a, b) => {
+        const priority = (e: Endpoint) => e.node.data.vrrp!.find(group => group.interface === e.port.name && group.virtualIp === address)!.priority;
+        return priority(b) - priority(a) || ipv4ToNumber(b.address) - ipv4ToNumber(a.address);
+      })[0];
+  };
   while (true) {
     if (reply && translation && target === translation.outside && current.node.id === translation.outside.node.id) {
       if (endpointKey(current) !== endpointKey(translation.outside)) return failure("Retour NAT sur une interface inattendue.", "unknown");
@@ -564,17 +664,8 @@ function walk(
         }
       }
       if (!hop && !domain && current.node.data.bgp) {
-        const bgp = current.node.data.bgp;
-        for (const neighbor of bgp.neighbors) {
-          for (const out of own) {
-            const next = peer(out, neighbor.address);
-            if (!next?.node.data.bgp?.networks.some(network => contains(network, target.address))) continue;
-            hop = { endpoint: out, next };
-            method = "eBGP";
-            break;
-          }
-          if (hop) break;
-        }
+        hop = bgpHop(topology, all, own, target.address);
+        if (hop) method = "eBGP";
       }
       if (!hop && !domain && current.node.data.ospf) {
         method = "OSPF";
@@ -658,8 +749,8 @@ function walk(
             `${current.node.data.hostname} : ${probe.protocol.toUpperCase()} refusé par la politique de sécurité.`,
           );
         if (rule.nat) {
-          if (reply || probe.protocol !== "icmp" || translations.length || hop.endpoint.tag || !hop.endpoint.address)
-            return failure(`${current.node.data.hostname} : traduction NAT hors profil ICMP simple.`, "unknown");
+          if (reply || translations.length || hop.endpoint.tag || !hop.endpoint.address)
+            return failure(`${current.node.data.hostname} : traduction NAT hors profil source simple.`, "unknown");
           translations.push({ outside: hop.endpoint, original: start });
           sourceAddress = hop.endpoint.address;
           decisions.push({ device: current.node.data.hostname, method: "SNAT", nextHop: sourceAddress });
@@ -669,8 +760,8 @@ function walk(
     }
     const nat = current.node.data.nat;
     if (nat && current.port.natRole === "inside" && hop.endpoint.port.natRole === "outside" && contains({ address: nat.network, prefix: nat.prefix }, sourceAddress)) {
-      if (reply || probe.protocol !== "icmp" || translations.length || hop.endpoint.tag || current.tag || hop.endpoint.port.name !== nat.outside)
-        return failure(`${current.node.data.hostname} : traduction NAT hors profil ICMP simple.`, "unknown");
+      if (reply || translations.length || hop.endpoint.tag || current.tag || hop.endpoint.port.name !== nat.outside)
+        return failure(`${current.node.data.hostname} : traduction NAT hors profil source simple.`, "unknown");
       translations.push({ outside: hop.endpoint, original: start });
       sourceAddress = hop.endpoint.address;
       decisions.push({ device: current.node.data.hostname, method: "SNAT", nextHop: sourceAddress });
@@ -726,11 +817,11 @@ export function simulateFlow(
       ...(probe.protocol !== "icmp" && data.firewall?.vips.length ? [`${data.hostname} (VIP)`] : []),
       ...(data.firewall?.sdwan ? [`${data.hostname} (SD-WAN)`] : []),
       ...(data.nat && (data.vendor !== "cisco" || data.ports.some(port => port.vrf)) ? [`${data.hostname} (NAT hors profil)`] : []),
-      ...(data.vrrp?.length ? [`${data.hostname} (VRRP)`] : []),
       ...(data.firewall?.vpn.length ? [`${data.hostname} (VPN)`] : []),
-      ...(data.bundles?.length ? [`${data.hostname} (LACP)`] : []),
     ]);
     if (!supportedBgp(topology, all)) unsupported.push("BGP (hors profil eBGP direct)");
+    if (!supportedVrrp(all, topology)) unsupported.push("VRRP (hors profil à deux routeurs)");
+    if (!supportedBundles(topology)) unsupported.push("LACP (hors profil Cisco entre deux switches)");
     const ospfAreas = new Set(
       topology.nodes.flatMap(({ data }) =>
         data.ospf

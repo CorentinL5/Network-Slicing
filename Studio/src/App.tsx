@@ -102,6 +102,8 @@ import { vendors } from "./vendors";
 import { LanguageSelector, useLanguage } from "./i18n/Language";
 import { DiagramExport } from "./components/DiagramExport";
 import { FlowPolicyPanel } from "./components/FlowPolicyPanel";
+import { AcceptancePanel } from "./components/AcceptancePanel";
+import { ProductivityPanel } from "./components/ProductivityPanel";
 import { LabExchange } from "./components/LabExchange";
 import { Ipv6Planner } from "./components/Ipv6Planner";
 import { MaterialBudget } from "./components/MaterialBudget";
@@ -474,7 +476,7 @@ function App() {
       )}
       {libraryOpen && <ProjectLibrary store={store} close={() => setLibraryOpen(false)} change={changeLibrary} error={libraryError}
         open={id => { setStore(current => ({ ...current, activeProjectId: id })); setLibraryOpen(false); }}
-        blank={blankProject} backup={project => download(`${safeName(project.name)}.json`, exportProject(project))}/>}
+        blank={blankProject} backup={project => download(`${safeName(project.name)}.json`, exportProject(project))} download={download}/>}
       {projectDialog === "rename" && <Modal title={language === "fr" ? "Renommer le projet" : "Rename project"} close={() => setProjectDialog(null)}>
         <form className="project-management-form" onSubmit={event => {
           event.preventDefault();
@@ -638,6 +640,8 @@ function Workspace({
     | "materials"
     | "inventory-export"
     | "learning"
+    | "acceptance"
+    | "productivity"
     | null
   >(null);
   const [siteFilter, setSiteFilter] = useState("all");
@@ -1376,6 +1380,8 @@ function Workspace({
           <SiteManager topology={topology} change={save} />
         </Modal>
       )}
+      {panel === "acceptance" && <Modal title={language === "fr" ? "Plan de recette et dépendances" : "Acceptance plan and dependencies"} close={() => setPanel(null)} wide><AcceptancePanel topology={topology} change={save} download={download}/></Modal>}
+      {panel === "productivity" && <Modal title={language === "fr" ? "Modèles et modifications groupées" : "Templates and batch changes"} close={() => setPanel(null)} wide><ProductivityPanel topology={topology} change={save}/></Modal>}
       {panel === "ipam" && (
         <Modal
           title={t("IPAM — inventaire des adresses IPv4")}
@@ -1538,6 +1544,7 @@ function Workspace({
                 {configs[configIndex]?.instructions && (
                   <p className="muted">{configs[configIndex].instructions}</p>
                 )}
+                {configs[configIndex]?.attachments?.map(attachment => <details className="settings-card" key={attachment.filename}><summary>{language === "fr" ? "Candidat à qualifier" : "Candidate to qualify"} · {attachment.filename}</summary><textarea className="script-editor" aria-label={attachment.filename} readOnly value={attachment.text}/><button className="secondary" onClick={() => download(attachment.filename, attachment.text)}>{language === "fr" ? "Télécharger" : "Download"}</button></details>)}
                 <div className="modal-actions">
                   <button className="secondary" onClick={reviewDeployment}>{t("Retour aux contrôles")}</button>
                   <button
@@ -1839,7 +1846,7 @@ function Workspace({
                   </p>
                 ))}
                 <p className="muted">
-                  {language === "fr" ? "Simulation IPv4 : VLAN, routes statiques et VRF Lite, DHCP local et relais Cisco, filtrage, OSPF et eBGP direct, NAT source ICMP simple. VIP, VPN, SD-WAN et redondance dynamique nécessitent des vérifications séparées." : "IPv4 simulation: VLANs, static routes and VRF Lite, local DHCP and Cisco relay, filtering, OSPF and direct eBGP, simple ICMP source NAT. VIP, VPN, SD-WAN and dynamic redundancy require separate verification."}
+                  {language === "fr" ? "Simulation IPv4 : VLAN, VRF Lite, DHCP, routage statique, OSPF, eBGP direct multirouteur, NAT source ICMP/TCP/UDP pour un flux, VRRP et LACP logiques. VIP, VPN, SD-WAN et les délais de convergence nécessitent des vérifications séparées." : "IPv4 simulation: VLANs, VRF Lite, DHCP, static routing, OSPF, multi-router direct eBGP, single-flow ICMP/TCP/UDP source NAT, logical VRRP and LACP. VIP, VPN, SD-WAN and convergence delays require separate verification."}
                 </p>
               </>
             )}

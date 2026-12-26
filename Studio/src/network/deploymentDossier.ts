@@ -14,6 +14,7 @@ import { policyCsv } from "./flowPolicies.ts";
 import { ipv6Inventory } from "./ipv6.ts";
 import { escapeCsvCell } from "./ipam.ts";
 import { materialSchedule } from "./billOfMaterials.ts";
+import { flowTestCsv, serviceDependencyCsv } from "./acceptanceTests.ts";
 
 /** Build all deliverables from one detached and validated design snapshot. */
 export async function createDeploymentDossier(
@@ -40,6 +41,8 @@ export async function createDeploymentDossier(
   files["SCHEMA-L3.svg"] = strToU8(diagramSvg(buildDiagram(snapshot, "routing")));
   files["SCHEMA-L1.pdf"] = await diagramPdf(physical, "A3");
   files["MATRICE-FLUX.csv"] = strToU8(policyCsv(snapshot.topology));
+  if (snapshot.topology.flowTests?.length) files["RECETTE-FLUX.csv"] = strToU8(flowTestCsv(snapshot.topology));
+  files["DEPENDANCES-SERVICES.csv"] = strToU8(serviceDependencyCsv(snapshot.topology));
   const materials = materialSchedule(snapshot.topology);
   const materialRows = [["Category", "Description", "Quantity"],
     ...materials.lines.map((line) => [line.category, line.description, String(line.quantity)])];
