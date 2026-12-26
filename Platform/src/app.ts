@@ -56,6 +56,7 @@ export function buildApp(dependencies: {
     keyGenerator: (request) => subjects.get(request) ?? request.ip,
   });
   app.addHook("onRequest", async (request, reply) => {
+    if (request.method === "GET" && request.raw.url === "/healthz") return;
     reply.header("Cache-Control", "no-store");
     const header = request.headers.authorization;
     const match = header && /^Bearer ([A-Za-z0-9._~-]+)$/i.exec(header);
@@ -94,6 +95,7 @@ export function buildApp(dependencies: {
     return reply.code(500).send({ error: "internal_error" });
   });
   app.after(() => {
+    app.get("/healthz", async () => ({ status: "ok" }));
     app.get("/session", async (request) => ({ subject: subject(request) }));
     app.get("/billing/status", async (request) => ({
       enabled: Boolean(dependencies.billing),
@@ -164,6 +166,52 @@ export function buildApp(dependencies: {
         return ok ? reply.code(204).send() : reply.code(404).send({ error: "not_found" });
       },
     );
+    app.get<{ Params: { id: string } }>("/projects/:id/history", { schema: { params: idParams } }, async (request, reply) => {
+      if (!repository.history) return reply.code(503).send({ error: "history_unavailable" });
+      return (await repository.history(subject(request), request.params.id)) ?? reply.code(404).send({ error: "not_found" });
+    });
+    app.get<{ Params: { id: string; revision: string } }>("/projects/:id/history/:revision", {
+      schema: { params: { ...idParams, required: ["id", "revision"], properties: {
+        ...idParams.properties, revision: { type: "string", pattern: "^[1-9][0-9]{0,3}$" }
+      } } }
+    }, async (request, reply) => {
+      if (!repository.snapshot) return reply.code(503).send({ error: "history_unavailable" });
+      if (Number(request.params.revision) > MAX_REVISIONS) return reply.code(404).send({ error: "not_found" });
+      return (await repository.snapshot(subject(request), request.params.id, Number(request.params.revision))) ?? reply.code(404).send({ error: "not_found" });
+    });
+    app.get<{ Params: { id: string } }>("/projects/:id/activity", { schema: { params: idParams } }, async (request, reply) => {
+      if (!repository.activity) return reply.code(503).send({ error: "activity_unavailable" });
+      return (await repository.activity(subject(request), request.params.id)) ?? reply.code(404).send({ error: "not_found" });
+    });
+    app.get<{ Params: { id: string } }>("/projects/:id/invitations", { schema: { params: idParams } }, async (request, reply) => {
+      if (!repository.invitations) return reply.code(503).send({ error: "sharing_unavailable" });
+      return (await repository.invitations(subject(request), request.params.id)) ?? reply.code(404).send({ error: "not_found" });
+    });
+    app.post<{ Params: { id: string }; Body: { subject: string; role: MemberRole } }>("/projects/:id/invitations", {
+      config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+      schema: { params: idParams, body: { type: "object", additionalProperties: false, required: ["subject", "role"],
+        properties: { subject: memberSubject, role: { type: "string", enum: ["editor", "viewer"] } } } }
+    }, async (request, reply) => {
+      if (!repository.invite) return reply.code(503).send({ error: "sharing_unavailable" });
+      const result = await repository.invite(subject(request), request.params.id, request.body);
+      return result ? reply.code(201).send(result) : reply.code(404).send({ error: "not_found" });
+    });
+    app.delete<{ Params: { id: string; inviteId: string } }>("/projects/:id/invitations/:inviteId", {
+      schema: { params: { ...idParams, required: ["id", "inviteId"], properties: { ...idParams.properties, inviteId: idParams.properties.id } } }
+    }, async (request, reply) => {
+      if (!repository.revokeInvite) return reply.code(503).send({ error: "sharing_unavailable" });
+      return (await repository.revokeInvite(subject(request), request.params.id, request.params.inviteId))
+        ? reply.code(204).send() : reply.code(404).send({ error: "not_found" });
+    });
+    app.post<{ Body: { token: string } }>("/invitations/accept", {
+      config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+      schema: { body: { type: "object", additionalProperties: false, required: ["token"],
+        properties: { token: { type: "string", pattern: "^[0-9a-f]{64}$" } } } }
+    }, async (request, reply) => {
+      if (!repository.acceptInvite) return reply.code(503).send({ error: "sharing_unavailable" });
+      const projectId = await repository.acceptInvite(subject(request), request.body.token);
+      return projectId ? { projectId } : reply.code(404).send({ error: "invitation_unavailable" });
+    });
     app.get<{ Params: { id: string } }>(
       "/projects/:id/monitoring",
       { schema: { params: idParams } },
@@ -234,6 +282,7 @@ export function buildApp(dependencies: {
         const result = await repository.create(subject(request), {
           name,
           topology,
+          dossier: request.body.dossier,
         });
         return reply.code(201).send(result);
       },
@@ -255,7 +304,7 @@ export function buildApp(dependencies: {
           owner,
           request.params.id,
           request.body.expectedRevision,
-          { name, topology },
+          { name, topology, dossier: request.body.dossier },
         );
         if (result) return result;
         const current = await repository.get(owner, request.params.id);

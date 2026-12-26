@@ -144,8 +144,9 @@ const declarations: Record<
   mikrotik: {
     router: {
       output: "cli",
-      features: { ...routerFeatures, staticRoutes: "generated" },
-      note: "RouterOS 7, quatre ports Ethernet routés et routes IPv4 statiques. Configuration initiale à qualifier.",
+      features: { ...routerFeatures, staticRoutes: "generated", interVlan: "generated", dhcp: "generated" },
+      note: "RouterOS 7 stable, quatre ports Ethernet routés indépendants, sous-interfaces VLAN IPv4, DHCP local et routes statiques. Vérifier les bridges et le filtrage.",
+      firmwarePattern: /^7\.\d+(?:\.\d+)?$/,
     },
   },
   fortinet: {
@@ -288,7 +289,7 @@ export function assessDeviceCompatibility(
     return {
       status: "unsupported",
       versionStatus,
-      messages: ["Le générateur FortiGate cible FortiOS 7.4."],
+      messages: [device.vendor === "fortinet" ? "Le générateur FortiGate cible FortiOS 7.4." : "Le générateur cible RouterOS 7 stable."],
     };
   }
   if (profile?.declaredProfile) {

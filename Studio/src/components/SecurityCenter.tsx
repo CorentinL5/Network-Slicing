@@ -28,6 +28,8 @@ import { createCiscoChangePlan, formatCiscoChangePlan } from "../network/ciscoCh
 import { AgentReportPanel } from "./AgentReportPanel";
 import { BackupPanel } from "./BackupPanel";
 import { SecurityPaths } from "./SecurityPaths";
+import { CveHistoryPanel } from "./CveHistoryPanel";
+import { appendCveObservation, loadCveHistory, observeCve, saveCveHistory } from "../network/cveHistory";
 function FindingList({ findings }: { findings: AuditFinding[] }) {
   return findings.length ? (
     <div className="findings-list">
@@ -85,6 +87,7 @@ export function SecurityCenter({
     [cpe, setCpe] = useState(topology.nodes[0]?.data.cpe ?? ""),
     [page, setPage] = useState<CvePage | null>(null),
     [cveResults, setCveResults] = useState<Record<string, CvePage>>({}),
+    [cveHistory, setCveHistory] = useState(loadCveHistory),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [raw, setRaw] = useState(""),
@@ -174,9 +177,11 @@ export function SecurityCenter({
     void run(
       (signal) => checkCpe(cpe, index, signal),
       (result) => {
-        const merged = index && page ? { ...result, findings: [...page.findings, ...result.findings] } : result;
+        const merged = index && page ? { ...result, checkedAt: page.checkedAt, findings: [...page.findings, ...result.findings] } : result;
         setPage(merged);
         setCveResults(current => ({ ...current, [cpe]: merged }));
+        try { const next = appendCveObservation(loadCveHistory(), observeCve(cpe, merged)); saveCveHistory(next); setCveHistory(next); }
+        catch { setError("Résultats affichés. L’historique local n’a pas pu être enregistré."); }
       },
     );
   }
@@ -288,6 +293,7 @@ export function SecurityCenter({
       {tab === "cve" && (
         <>
           <button className="secondary" onClick={() => download("COUVERTURE-CVE.csv", cveCoverageCsv(topology, cveResults))}>Exporter la couverture CVE / Export CVE coverage</button>
+          <CveHistoryPanel history={cveHistory} cpe={cpe} download={download}/>
           <div className="guide-note">
             <strong>Recherche de vulnérabilités connues</strong>
             <p>

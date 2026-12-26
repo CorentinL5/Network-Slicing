@@ -1,3 +1,4 @@
+import { readDossierDetails, type DossierDetails } from "./dossierDetails.ts";
 import {
   InMemoryWebStorage,
   UserManager,
@@ -25,7 +26,7 @@ export type CloudSummary = {
   role?: "owner" | "editor" | "viewer";
 };
 export type CloudMember = { subject: string; role: "editor" | "viewer" };
-export type CloudProject = CloudSummary & { topology: Topology };
+export type CloudProject = CloudSummary & { topology: Topology; dossier?: DossierDetails };
 export type CloudSession = {
   signedIn: boolean;
   callback: boolean;
@@ -181,6 +182,15 @@ export class CloudConflictError extends Error {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function validId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+function validRevision(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
+function validDate(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
 function validSubject(value: unknown): value is string {
   return typeof value === "string" && value.length >= 1 && value.length <= 255 && [...value].every(character => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127);
 }
@@ -213,7 +223,7 @@ function readSummary(value: unknown): CloudSummary {
 function readCloudProject(value: unknown): CloudProject {
   const summary = readSummary(value);
   if (!isRecord(value)) throw new Error("Réponse du cloud invalide.");
-  return { ...summary, topology: readTopology(value.topology) };
+  return { ...summary, topology: readTopology(value.topology), ...(readDossierDetails(value.dossier) ? { dossier: readDossierDetails(value.dossier) } : {}) };
 }
 
 /** Requests are explicit, use bearer tokens only, and never follow redirects. */
@@ -252,7 +262,7 @@ export function createCloudClient(
     return response.json();
   }
   function content(project: Project) {
-    return { name: project.name, topology: snapshotTopology(project.topology) };
+    return { name: project.name, topology: snapshotTopology(project.topology), ...(readDossierDetails(project.dossier) ? { dossier: readDossierDetails(project.dossier) } : {}) };
   }
   function pathId(id: string) {
     if (
@@ -282,6 +292,43 @@ export function createCloudClient(
     async removeMember(id: string, subject: string): Promise<void> {
       if (!validSubject(subject)) throw new Error("Collaborateur invalide.");
       await request(`${pathId(id)}/members`, "DELETE", { subject });
+    },
+    async invitations(id: string) {
+      const value = await request(`${pathId(id)}/invitations`, "GET");
+      if (!Array.isArray(value) || value.length > 100 || value.some(item => !isRecord(item) || !validId(item.id) || !validSubject(item.subject) || !["editor", "viewer"].includes(String(item.role)) || !validDate(item.expiresAt) || !["pending", "accepted", "revoked", "expired"].includes(String(item.status)))) throw new Error("Invalid invitations");
+      return value as { id: string; subject: string; role: CloudMember["role"]; expiresAt: string; status: string }[];
+    },
+    async invite(id: string, member: CloudMember) {
+      if (!validSubject(member.subject) || !["editor", "viewer"].includes(member.role)) throw new Error("Invalid member");
+      const value = await request(`${pathId(id)}/invitations`, "POST", member);
+      if (!isRecord(value) || !validId(value.id) || typeof value.token !== "string" || !/^[a-f0-9]{64}$/.test(value.token) || !validDate(value.expiresAt)) throw new Error("Invalid invitation");
+      return { token: value.token, expiresAt: value.expiresAt };
+    },
+    async revokeInvitation(id: string, invitationId: string) {
+      if (!validId(invitationId)) throw new Error("Invalid invitation ID");
+      await request(`${pathId(id)}/invitations/${invitationId}`, "DELETE");
+    },
+    async acceptInvitation(invitationToken: string) {
+      if (!/^[a-f0-9]{64}$/.test(invitationToken)) throw new Error("Invalid invitation token");
+      const value = await request("/invitations/accept", "POST", { token: invitationToken });
+      if (!isRecord(value) || !validId(value.projectId)) throw new Error("Invalid invitation response");
+      return value.projectId;
+    },
+    async history(id: string) {
+      const value = await request(`${pathId(id)}/history`, "GET");
+      if (!Array.isArray(value) || value.length > 1000 || value.some(item => !isRecord(item) || !validRevision(item.revision) || typeof item.name !== "string" || item.name.length > 128 || !validDate(item.createdAt))) throw new Error("Invalid revision history");
+      return value as { revision: number; name: string; createdAt: string }[];
+    },
+    async snapshot(id: string, revision: number) {
+      if (!validRevision(revision)) throw new Error("Invalid revision");
+      const value = readCloudProject(await request(`${pathId(id)}/history/${revision}`, "GET"));
+      if (value.revision !== revision || value.id.toLowerCase() !== id.toLowerCase()) throw new Error("Invalid snapshot");
+      return value;
+    },
+    async activity(id: string) {
+      const value = await request(`${pathId(id)}/activity`, "GET");
+      if (!Array.isArray(value) || value.length > 100 || value.some(item => !isRecord(item) || !validId(item.id) || !["created", "updated", "member_invited", "invite_revoked", "member_joined", "member_removed", "member_changed"].includes(String(item.action)) || !validDate(item.createdAt) || (item.revision !== undefined && !validRevision(item.revision)))) throw new Error("Invalid project activity");
+      return value as { id: string; action: string; revision?: number; createdAt: string }[];
     },
     async monitorAgents(
       id: string,
@@ -391,5 +438,6 @@ export function localCopy(project: CloudProject, id: string): Project {
     id,
     name: project.name,
     topology: snapshotTopology(project.topology),
+    ...(readDossierDetails(project.dossier) ? { dossier: readDossierDetails(project.dossier) } : {}),
   };
 }

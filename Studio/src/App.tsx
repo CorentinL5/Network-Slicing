@@ -1387,7 +1387,7 @@ function Workspace({
         </Modal>
       )}
       {panel === "acceptance" && <Modal title={language === "fr" ? "Plan de recette et dépendances" : "Acceptance plan and dependencies"} close={() => setPanel(null)} wide><AcceptancePanel topology={topology} change={save} download={download}/></Modal>}
-      {panel === "productivity" && <Modal title={language === "fr" ? "Modèles et modifications groupées" : "Templates and batch changes"} close={() => setPanel(null)} wide><ProductivityPanel topology={topology} change={save}/></Modal>}
+      {panel === "productivity" && <Modal title={language === "fr" ? "Modèles et modifications groupées" : "Templates and batch changes"} close={() => setPanel(null)} wide><ProductivityPanel topology={topology} change={save} create={onCreateProject}/></Modal>}
       {panel === "ipam" && (
         <Modal
           title={t("IPAM — inventaire des adresses IPv4")}
@@ -1852,7 +1852,7 @@ function Workspace({
                   </p>
                 ))}
                 <p className="muted">
-                  {language === "fr" ? "Simulation IPv4 : VLAN, VRF Lite, DHCP, routage statique, OSPF, eBGP direct multirouteur, NAT source ICMP/TCP/UDP pour un flux, VRRP et LACP logiques. VIP, VPN, SD-WAN et les délais de convergence nécessitent des vérifications séparées." : "IPv4 simulation: VLANs, VRF Lite, DHCP, static routing, OSPF, multi-router direct eBGP, single-flow ICMP/TCP/UDP source NAT, logical VRRP and LACP. VIP, VPN, SD-WAN and convergence delays require separate verification."}
+                  {language === "fr" ? "Simulation IPv4 : VLAN, VRF Lite, DHCP, routage statique, OSPF, eBGP direct multirouteur, NAT source ICMP/TCP/UDP pour un flux, VRRP et LACP logiques. VPN et SD-WAN logiques avec paramètres explicites. VIP, négociation IKE, SLA et convergence nécessitent des essais séparés." : "IPv4 simulation: VLANs, VRF Lite, DHCP, static routing, OSPF, multi-router direct eBGP, single-flow ICMP/TCP/UDP source NAT, logical VRRP and LACP. Logical VPN and SD-WAN with explicit settings. VIP, IKE negotiation, SLA and convergence require separate tests."}
                 </p>
               </>
             )}

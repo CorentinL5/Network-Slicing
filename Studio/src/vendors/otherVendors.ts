@@ -1,12 +1,13 @@
 import {
   ipv4ToNumber,
+  numberToIpv4,
   subnetMask,
   type Device,
   type DeviceKind,
   type Port,
   type VendorAdapter,
 } from "../network/model.ts";
-import { validateHost, validateNetwork, validateRouteDistance, ensureAdvancedSupport } from "../network/validation.ts";
+import { validateHost, validateNetwork, validateRouteDistance, ensureAdvancedSupport, validateDhcp, contains, networkOf } from "../network/validation.ts";
 import { hasValidGenericPorts } from "../network/portLayouts.ts";
 
 function makePort(name: string, mode: Port["mode"]): Port {
@@ -29,7 +30,7 @@ function validateDevice(device: Device, vendor: string, kind: DeviceKind) {
     throw new Error("Nom d’équipement invalide.");
   if (
     (device.routes?.length && vendor !== "mikrotik") ||
-    device.dhcpPools?.length ||
+    (device.dhcpPools?.length && vendor !== "mikrotik") ||
     device.ospf ||
     device.acls?.length ||
     device.nat ||
@@ -40,7 +41,7 @@ function validateDevice(device: Device, vendor: string, kind: DeviceKind) {
         port.gateway ||
         port.dhcp ||
         port.ipv6 ||
-        port.subinterfaces?.length ||
+        (port.subinterfaces?.length && vendor !== "mikrotik") ||
         port.ospfArea !== undefined ||
         port.natRole ||
         port.aclIn ||
@@ -403,31 +404,59 @@ export const mikrotikAdapter: VendorAdapter = {
   },
   generate(device) {
     validateDevice(device, "mikrotik", "router");
+    if (device.management || device.ssids?.length) throw new Error("Gestion dédiée et Wi-Fi non pris en charge par ce profil RouterOS.");
+    if (device.firmware && !/^7\.\d+(?:\.\d+)?$/.test(device.firmware)) throw new Error("Ce générateur cible RouterOS 7 stable.");
     if (device.vlans.length)
       throw new Error(
         "Les VLAN routés ne sont pas pris en charge par ce profil.",
       );
+    validateDhcp(device);
     const lines = [`/system identity set name=${device.hostname}`];
+    const interfaces: { name: string; address: string; prefix: number }[] = [];
+    const names = new Set<string>();
+    const ipv4 = (value: string) => {
+      if (numberToIpv4(ipv4ToNumber(value)) !== value) throw new Error("Adresse IPv4 non canonique.");
+      return value;
+    };
+    function address(name: string, value: string, prefix: number, enabled: boolean) {
+      validateHost(ipv4(value), prefix);
+      if (enabled && interfaces.some(item => contains(item, value) || contains({ address: value, prefix }, item.address))) throw new Error("Sous-réseaux RouterOS connectés qui se chevauchent.");
+      if (enabled) interfaces.push({ name, address: value, prefix });
+      lines.push(`/ip address add address=${value}/${prefix} interface=${name} disabled=${enabled ? "no" : "yes"}`);
+    }
     for (const port of device.ports) {
-      if (!/^ether[1-4]$/.test(port.name) || port.mode !== "routed")
+      if (!/^ether[1-4]$/.test(port.name) || port.mode !== "routed" || names.has(port.name))
         throw new Error("Interface RouterOS invalide.");
+      names.add(port.name);
       lines.push(
         `/interface ethernet set [find default-name=${port.name}] disabled=${port.enabled ? "no" : "yes"}`,
       );
-      if (port.address) {
-        validateHost(port.address, port.prefix);
-        lines.push(
-          `/ip address add address=${port.address}/${port.prefix} interface=${port.name} disabled=${port.enabled ? "no" : "yes"}`,
-        );
+      if (port.address) address(port.name, port.address, port.prefix, port.enabled);
+      const tags = new Set<number>();
+      for (const sub of port.subinterfaces ?? []) {
+        if (!Number.isInteger(sub.vlan) || sub.vlan < 1 || sub.vlan > 4094 || tags.has(sub.vlan) || (sub.enabled && !port.enabled)) throw new Error("Sous-interface VLAN RouterOS invalide.");
+        tags.add(sub.vlan);
+        const name = `${port.name}-vlan${sub.vlan}`;
+        lines.push(`/interface vlan add name=${name} interface=${port.name} vlan-id=${sub.vlan} disabled=${sub.enabled ? "no" : "yes"}`);
+        address(name, sub.address, sub.prefix, sub.enabled);
       }
     }
+    for (const pool of device.dhcpPools ?? []) {
+      const matches = interfaces.filter(item => item.address === pool.gateway && item.prefix === pool.prefix && networkOf(item.address, item.prefix) === ipv4ToNumber(pool.address));
+      if (matches.length !== 1) throw new Error(`Pool ${pool.name} : une interface RouterOS active correspondant à la passerelle est requise.`);
+      const name = `ns-${pool.name}`;
+      lines.push(`/ip pool add name=${name} ranges=${ipv4(pool.first)}-${ipv4(pool.last)}`,
+        `/ip dhcp-server network add address=${ipv4(pool.address)}/${pool.prefix} gateway=${ipv4(pool.gateway)}${pool.dns ? ` dns-server=${ipv4(pool.dns)}` : ""}`,
+        `/ip dhcp-server add name=${name} interface=${matches[0].name} address-pool=${name} disabled=no`);
+    }
     for (const route of device.routes ?? []) {
-      validateNetwork(route.network, route.prefix); ipv4ToNumber(route.nextHop); validateRouteDistance(route.distance);
+      validateNetwork(ipv4(route.network), route.prefix); ipv4(route.nextHop); validateRouteDistance(route.distance);
       lines.push(`/ip route add dst-address=${route.network}/${route.prefix} gateway=${route.nextHop}${route.distance !== undefined ? ` distance=${route.distance}` : ""}`);
     }
     return {
       filename: `${device.hostname}.rsc`,
       text: lines.join("\n") + "\n",
+      instructions: "RouterOS 7 : configuration candidate sur interfaces Ethernet routées indépendantes. Vérifiez le bridge et les règles de filtrage existants, les interfaces et la version avant import. Les services de gestion et la politique de sécurité doivent être validés séparément.",
     };
   },
 };

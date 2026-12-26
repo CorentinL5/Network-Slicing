@@ -30,6 +30,7 @@ interface Endpoint {
 interface Hop {
   endpoint: Endpoint;
   next: Endpoint;
+  tunnel?: boolean;
 }
 interface Translation { outside: Endpoint; original: Endpoint }
 export interface SimulationResult {
@@ -431,8 +432,25 @@ function serviceMatches(service: string, probe: FlowProbe): boolean {
   if (name === "ALL") return true;
   if (probe.protocol === "icmp") return name === "PING";
   const tcp: Record<string, number> = { HTTP: 80, HTTPS: 443, DNS: 53, SSH: 22, SMTP: 25, RDP: 3389 };
-  const udp: Record<string, number> = { DNS: 53, NTP: 123 };
+  const udp: Record<string, number> = { DNS: 53, NTP: 123, SNMP: 161, RADIUS: 1812 };
   return (probe.protocol === "tcp" ? tcp : udp)[name] === probe.destinationPort;
+}
+
+/** Only model a priority SD-WAN plan when every member has a declared default route. */
+function supportedSdwan(device: Device, all: Endpoint[]): boolean {
+  const plan = device.firewall?.sdwan;
+  if (!plan) return true;
+  if (plan.members.length < 2 || new Set(plan.members.map(m => m.interface)).size !== plan.members.length ||
+      new Set(plan.members.map(m => m.priority)).size !== plan.members.length) return false;
+  const defaults = (device.routes ?? []).filter(r => r.prefix === 0 && !r.vrf);
+  return defaults.length === plan.members.length && plan.members.every(member => {
+    const port = device.ports.find(p => p.name === member.interface && p.enabled && p.zone === "wan" && !p.vrf);
+    try {
+      return !!port?.address && port.address !== member.gateway && contains(port, member.gateway) &&
+        all.filter(e => e.address === member.gateway).length === 1 &&
+        defaults.filter(r => r.nextHop === member.gateway).length === 1;
+    } catch { return false; }
+  });
 }
 
 function aclAllows(endpoint: Endpoint, source: string, destination: string, probe: FlowProbe) {
@@ -632,8 +650,51 @@ function walk(
         )
         .sort((a, b) => b.prefix - a.prefix || (a.distance ?? (current.node.data.vendor === "fortinet" ? 10 : 1)) - (b.distance ?? (current.node.data.vendor === "fortinet" ? 10 : 1)));
       const route = routes[0];
+      const tunnels = (current.node.data.firewall?.vpn ?? []).filter(v =>
+        contains({ address: v.remoteNetwork, prefix: v.remotePrefix }, target.address) &&
+        contains({ address: v.localNetwork, prefix: v.localPrefix }, sourceAddress));
+      const protectedDestinations = (current.node.data.firewall?.vpn ?? []).filter(v =>
+        contains({ address: v.remoteNetwork, prefix: v.remotePrefix }, target.address));
+      if (!tunnels.length && protectedDestinations.length && protectedDestinations.some(v => v.traffic?.blackhole))
+        return failure("Source hors du sélecteur VPN, route de rejet active.");
+      if (!tunnels.length && protectedDestinations.length)
+        return failure("Source hors du sélecteur VPN. Une autre route peut être utilisée.", "unknown");
+      const tunnel = tunnels.sort((a, b) => b.remotePrefix - a.remotePrefix)[0];
+      if (tunnel && ((current.port.vrf ?? "") || tunnels.filter(v => v.remotePrefix === tunnel.remotePrefix).length > 1))
+        return failure("VPN en VRF ou sélecteurs ambigus hors profil.", "unknown");
+      if (tunnel && (!directly.length || directly[0].prefix < tunnel.remotePrefix) &&
+          (!route || route.prefix <= tunnel.remotePrefix)) {
+        if (!tunnel.traffic) return failure("Profil de trafic VPN non déclaré.", "unknown");
+        if (!tunnel.traffic.route)
+          return failure(tunnel.traffic.blackhole ? "Route VPN absente, route de rejet active." : "Route VPN absente. Une fuite par une autre route reste possible.", tunnel.traffic.blackhole ? "blocked" : "unknown");
+        const wan = current.node.data.ports.find(p => p.enabled && p.name === tunnel.interface);
+        const peers = topology.nodes.flatMap(node => {
+          if (node.id === current.node.id) return [];
+          return (node.data.firewall?.vpn ?? []).flatMap(remote => {
+            const port = node.data.ports.find(p => p.enabled && p.name === remote.interface);
+            return wan && port && wan.address === remote.remoteGateway && port.address === tunnel.remoteGateway &&
+              remote.localNetwork === tunnel.remoteNetwork && remote.localPrefix === tunnel.remotePrefix &&
+              remote.remoteNetwork === tunnel.localNetwork && remote.remotePrefix === tunnel.localPrefix
+              ? [{ node, remote, port }] : [];
+          });
+        });
+        if (peers.length !== 1) return failure("Pair VPN réciproque absent ou ambigu.", "unknown");
+        const remote = peers[0];
+        if (!remote.remote.traffic) return failure("Profil de trafic du pair VPN non déclaré.", "unknown");
+        if (!hasDirectIpv4Adjacency(topology, current.node.id, tunnel.interface, remote.node.id, remote.remote.interface))
+          return failure(tunnel.traffic.blackhole ? "Sous-réseau direct VPN indisponible, route de rejet active." : "Sous-réseau direct VPN indisponible. Une autre route peut être utilisée.", tunnel.traffic.blackhole ? "blocked" : "unknown");
+        const virtual = (node: NetworkNode, port: Port, name: string, address: string): Endpoint => ({
+          node, port: { ...port, name, aclIn: undefined, natRole: undefined }, tag: 0, address, prefix: 32,
+        });
+        hop = {
+          endpoint: virtual(current.node, wan!, tunnel.name, tunnel.remoteGateway),
+          next: virtual(remote.node, remote.port, remote.remote.name, wan!.address),
+          tunnel: true,
+        };
+        method = "IPsec (profil logique)";
+      }
       const useConnected =
-        directly.length > 0 && (!route || directly[0].prefix >= route.prefix);
+        !hop && directly.length > 0 && (!route || directly[0].prefix >= route.prefix);
       for (const out of useConnected
         ? directly.filter((e) => e.prefix === directly[0].prefix)
         : []) {
@@ -650,10 +711,19 @@ function walk(
       if (!hop) {
         if (route) {
           method = "static";
-          for (const candidate of routes.filter(item => item.prefix === route.prefix)) {
+          const members = current.node.data.firewall?.sdwan?.members;
+          const candidates = routes.filter(item => item.prefix === route.prefix);
+          if (route.prefix === 0 && members) candidates.sort((a, b) =>
+            (members.find(m => m.gateway === a.nextHop)?.priority ?? 256) -
+            (members.find(m => m.gateway === b.nextHop)?.priority ?? 256));
+          for (const candidate of candidates) {
             for (const out of own) {
               const next = peer(out, candidate.nextHop);
-              if (next) { hop = { endpoint: out, next }; break; }
+              if (next && (route.prefix !== 0 || !members || members.some(m => m.gateway === candidate.nextHop && m.interface === out.port.name))) {
+                hop = { endpoint: out, next };
+                if (route.prefix === 0 && members) method = "SD-WAN (priorité, lien direct)";
+                break;
+              }
             }
             if (hop) break;
           }
@@ -729,6 +799,16 @@ function walk(
         current.port.name,
       ]);
       if (!(reply && acceptedFlows.has(reverseKey))) {
+        const inbound = firewall.vpn.find(v => v.name === current.port.name);
+        const outbound = firewall.vpn.find(v => v.name === hop!.endpoint.port.name);
+        if (inbound || outbound) {
+          const vpn = inbound ?? outbound!;
+          const traffic = vpn.traffic;
+          if (!traffic) return failure("Profil de trafic VPN non déclaré.", "unknown");
+          if (!(inbound ? traffic.inbound : traffic.outbound) || !traffic.services.some(s => serviceMatches(s, probe)))
+            return failure(`${current.node.data.hostname} : trafic refusé par le profil VPN.`);
+          if (!reply) acceptedFlows.add(key);
+        } else {
         const matches = (name: string, address: string) =>
           name.toLowerCase() === "all" ||
           firewall.objects.some(
@@ -756,6 +836,7 @@ function walk(
           decisions.push({ device: current.node.data.hostname, method: "SNAT", nextHop: sourceAddress });
         }
         if (!reply) acceptedFlows.add(key);
+        }
       }
     }
     const nat = current.node.data.nat;
@@ -766,7 +847,7 @@ function walk(
       sourceAddress = hop.endpoint.address;
       decisions.push({ device: current.node.data.hostname, method: "SNAT", nextHop: sourceAddress });
     }
-    const link = linkPath(topology, hop.endpoint, hop.next);
+    const link = hop.tunnel ? [hop.endpoint.node.id, hop.next.node.id] : linkPath(topology, hop.endpoint, hop.next);
     if (!link) return failure("Liaison de niveau 2 introuvable.");
     path = [...path, ...link.slice(1)];
     if (
@@ -839,9 +920,8 @@ export function simulateFlow(
       };
     const unsupported = topology.nodes.flatMap(({ data }) => [
       ...(probe.protocol !== "icmp" && data.firewall?.vips.length ? [`${data.hostname} (VIP)`] : []),
-      ...(data.firewall?.sdwan ? [`${data.hostname} (SD-WAN)`] : []),
       ...(data.nat && (data.vendor !== "cisco" || data.ports.some(port => port.vrf)) ? [`${data.hostname} (NAT hors profil)`] : []),
-      ...(data.firewall?.vpn.length ? [`${data.hostname} (VPN)`] : []),
+      ...(!supportedSdwan(data, all) ? [`${data.hostname} (SD-WAN hors profil de routes et passerelles directes)`] : []),
     ]);
     if (!supportedBgp(topology, all)) unsupported.push("BGP (hors profil eBGP direct)");
     if (!supportedVrrp(all, topology)) unsupported.push("VRRP (hors profil à deux routeurs)");

@@ -309,9 +309,16 @@ const name: Schema = {
   maxLength: 128,
   pattern: "\\S",
 };
-export const createSchema = object({ name, topology: topologySchema });
+const dossier = object({
+  client: { type: "string", maxLength: 120, pattern: "^[^\\u0000-\\u001f\\u007f]*$" },
+  reference: { type: "string", maxLength: 80, pattern: "^[^\\u0000-\\u001f\\u007f]*$" },
+  technician: { type: "string", maxLength: 120, pattern: "^[^\\u0000-\\u001f\\u007f]*$" },
+  scope: { type: "string", maxLength: 1000, pattern: "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f]*$" },
+}, []);
+export const createSchema = object({ name, topology: topologySchema, dossier }, ["name", "topology"]);
 export const updateSchema = object({
   name,
   topology: topologySchema,
+  dossier,
   expectedRevision: integer(1, 2147483646),
-});
+}, ["name", "topology", "expectedRevision"]);

@@ -341,3 +341,48 @@ test("startup settings require fixed HTTPS OIDC endpoints and a PostgreSQL URL",
   assert.throws(() => readSettings({ ...env, DATABASE_URL: "file:///tmp/db" }));
   assert.throws(() => readSettings({ ...env, PORT: "0" }));
 });
+
+test("only the exact liveness route is public", async (t) => {
+  const app = buildApp({ verifyToken: async token => token, repository: new MemoryProjects() });
+  t.after(() => app.close());
+  const health = await app.inject({ method: "GET", url: "/healthz" });
+  assert.equal(health.statusCode, 200);
+  assert.deepEqual(health.json(), { status: "ok" });
+  for (const [method, url] of [["GET", "/healthz?detail=1"], ["POST", "/healthz"], ["GET", "/session"], ["GET", "/projects"]] as const) {
+    assert.equal((await app.inject({ method, url })).statusCode, 401);
+  }
+});
+test("collaboration routes validate inputs and pass the authenticated subject", async (t) => {
+  const id = randomUUID();
+  const token = "a".repeat(64);
+  const calls: unknown[] = [];
+  const repository = Object.assign(new MemoryProjects(), {
+    async invite(subject: string, projectId: string, member: { subject: string; role: "editor" | "viewer" }) {
+      calls.push([subject, projectId, member]);
+      return { id: randomUUID(), token, expiresAt: "2030-01-01T00:00:00.000Z" };
+    },
+    async acceptInvite(subject: string, supplied: string) {
+      calls.push([subject, supplied]);
+      return subject === "recipient" && supplied === token ? id : null;
+    },
+    async snapshot(subject: string, projectId: string, revision: number) {
+      calls.push([subject, projectId, revision]);
+      return null;
+    },
+  });
+  const app = buildApp({ verifyToken: async subject => subject, repository });
+  t.after(() => app.close());
+  const invite = await app.inject({ method: "POST", url: `/projects/${id}/invitations`,
+    headers: auth("owner"), payload: { subject: "recipient", role: "editor" } });
+  assert.equal(invite.statusCode, 201);
+  assert.deepEqual(calls[0], ["owner", id, { subject: "recipient", role: "editor" }]);
+  assert.equal((await app.inject({ method: "POST", url: "/invitations/accept",
+    headers: auth("other"), payload: { token } })).statusCode, 404);
+  assert.deepEqual((await app.inject({ method: "POST", url: "/invitations/accept",
+    headers: auth("recipient"), payload: { token } })).json(), { projectId: id });
+  assert.equal((await app.inject({ method: "POST", url: "/invitations/accept",
+    headers: auth("recipient"), payload: { token: "bad" } })).statusCode, 400);
+  assert.equal((await app.inject({ method: "GET", url: `/projects/${id}/history/12`,
+    headers: auth("owner") })).statusCode, 404);
+  assert.deepEqual(calls.at(-1), ["owner", id, 12]);
+});

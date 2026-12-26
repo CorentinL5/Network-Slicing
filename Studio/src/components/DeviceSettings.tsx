@@ -159,6 +159,7 @@ export function DeviceSettings({
     router = cisco && device.kind === "router";
   const server = device.kind === "server" || device.kind === "nas";
   const forti = device.vendor === "fortinet";
+  const mikrotik = device.vendor === "mikrotik" && device.kind === "router";
   const routedServices = router || forti;
   const staticRouting = routedServices || device.vendor === "mikrotik" && device.kind === "router";
   const ipv6Routes = device.ipv6Routes ?? [];
@@ -588,7 +589,7 @@ export function DeviceSettings({
               )}
             </>
           )}
-          {router && (
+          {(router || mikrotik) && (
             <>
               <details>
                 <summary>Sous-interfaces 802.1Q</summary>
@@ -650,7 +651,7 @@ export function DeviceSettings({
                   }}
                 />
               </details>
-              <details>
+              {router && <details>
                 <summary>{t("Options de routage")}</summary>
                 <Check
                   label="Participer à OSPF"
@@ -693,7 +694,7 @@ export function DeviceSettings({
                     <option value="outside">{t("Outside")}</option>
                   </select>
                 </label>
-              </details>
+              </details>}
             </>
           )}
         </section>
@@ -766,7 +767,7 @@ export function DeviceSettings({
             </div>)}
             <Add label="Ajouter une route IPv6" action={() => change({ ipv6Routes: [...ipv6Routes, { destination: "::/0", nextHop: "" }] })}/>
           </details>}
-          {(routedServices || server) && <details>
+          {(routedServices || mikrotik || server) && <details>
             <summary>DHCP ({pools.length} pools)</summary>
             <p className="field-help">{t("Distribuez automatiquement les adresses. Réservez les adresses fixes des serveurs, de la passerelle et des équipements de gestion hors de la plage.")}</p>
             {pools.map((pool, i) => (

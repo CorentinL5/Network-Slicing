@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.13)
+# Network Studio v7 (0.7.14)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -106,6 +106,14 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Exercices VLAN/connectivité, DHCP et filtrage DMZ avec projets distincts, objectifs, contrôles logiques automatiques et corrections.
 - Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
 - Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
+
+### V0.7.14 — Réseaux réutilisables, VPN et collaboration
+
+- Bibliothèque locale de topologies et modèles d'agence MikroTik VLAN/DHCP et WAN redondant Cisco avec recette logique de panne.
+- FortiGate : intention de trafic IPsec (route, rejet, services et sens), simulation des tunnels à pairs directement reliés et choix du WAN modélisé. Candidat CLI séparé pour routes et règles IPsec, après création vérifiée du tunnel. IKE, temporisations SLA et convergence exigent un laboratoire réel.
+- Historique NVD par CPE exact, comparaison de résultats complets et export CSV. Les résultats partiels restent identifiés.
+- Cloud : dossier client synchronisé, historique de révisions et journal, invitations à usage unique liées au compte. Préproduction uniquement ; comptes et paiement ne sont pas activés sur GitHub Pages.
+- RouterOS 7 : VLAN routés et DHCP local. [Documentation DHCP](https://help.mikrotik.com/docs/spaces/ROS/pages/24805500/DHCP), [documentation VLAN](https://help.mikrotik.com/docs/spaces/ROS/pages/88014957/VLAN).
 
 ### V0.7.13 — Qualification, sécurité et collaboration
 

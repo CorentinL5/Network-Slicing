@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 
 export const MAX_PROJECTS = 100;
@@ -11,6 +11,7 @@ export class ProjectQuotaError extends Error {}
 export interface ProjectContent {
   name: string;
   topology: Record<string, unknown>;
+  dossier?: Record<string, string>;
 }
 export interface StoredProject extends ProjectContent {
   id: string;
@@ -24,7 +25,11 @@ export interface ProjectMember {
   subject: string;
   role: MemberRole;
 }
-export type ProjectSummary = Omit<StoredProject, "topology">;
+export type ProjectSummary = Omit<StoredProject, "topology" | "dossier">;
+export interface HistoryEntry { revision: number; name: string; createdAt: string }
+export interface ActivityEntry { id: string; action: string; revision?: number; createdAt: string }
+export interface Invitation { id: string; subject: string; role: MemberRole; expiresAt: string; status: string }
+export interface CreatedInvitation { id: string; token: string; expiresAt: string }
 export interface ProjectRepository {
   list(subject: string): Promise<ProjectSummary[]>;
   get(subject: string, id: string): Promise<StoredProject | null>;
@@ -35,6 +40,13 @@ export interface ProjectRepository {
     expectedRevision: number,
     content: ProjectContent,
   ): Promise<StoredProject | null>;
+  history?(subject: string, id: string): Promise<HistoryEntry[] | null>;
+  snapshot?(subject: string, id: string, revision: number): Promise<StoredProject | null>;
+  activity?(subject: string, id: string): Promise<ActivityEntry[] | null>;
+  invitations?(subject: string, id: string): Promise<Invitation[] | null>;
+  invite?(subject: string, id: string, member: ProjectMember): Promise<CreatedInvitation | null>;
+  revokeInvite?(subject: string, id: string, invitationId: string): Promise<boolean>;
+  acceptInvite?(subject: string, token: string): Promise<string | null>;
   members?(subject: string, id: string): Promise<ProjectMember[] | null>;
   setMember?(subject: string, id: string, member: ProjectMember): Promise<boolean>;
   removeMember?(subject: string, id: string, member: string): Promise<boolean>;
@@ -43,6 +55,7 @@ interface Row {
   id: string;
   name: string;
   topology: Record<string, unknown>;
+  dossier?: Record<string, string> | null;
   revision: number;
   updated_at: Date;
   owner_subject?: string;
@@ -53,6 +66,7 @@ function project(row: Row): StoredProject {
     id: row.id,
     name: row.name,
     topology: row.topology,
+    ...(row.dossier ? { dossier: row.dossier } : {}),
     revision: row.revision,
     updatedAt: row.updated_at.toISOString(),
     role: row.role ?? "owner",
@@ -92,19 +106,21 @@ export class PostgresProjects implements ProjectRepository {
         bool_and(c.relrowsecurity AND c.relforcerowsecurity AND
           NOT pg_has_role(current_user, c.relowner, 'MEMBER')) AS protected
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname IN ('network_projects', 'network_project_revisions', 'network_project_members')
+      WHERE n.nspname = 'public' AND c.relname IN ('network_projects', 'network_project_revisions', 'network_project_members', 'network_project_activity', 'network_project_invitations')
     `);
     const row = result.rows[0];
-    if (row.privileged || row.tables !== 3 || !row.protected)
+    if (row.privileged || row.tables !== 5 || !row.protected)
       throw new Error("Database role or row-level security is unsafe");
     const policies = await this.pool
       .query(`SELECT tablename, policyname FROM pg_policies
-      WHERE schemaname = 'public' AND tablename IN ('network_projects', 'network_project_revisions', 'network_project_members')`);
+      WHERE schemaname = 'public' AND tablename IN ('network_projects', 'network_project_revisions', 'network_project_members', 'network_project_activity', 'network_project_invitations')`);
     const expected = ["network_projects:project_read", "network_projects:project_insert",
       "network_projects:project_update", "network_project_revisions:revision_read",
       "network_project_revisions:revision_insert", "network_project_members:member_read",
       "network_project_members:member_insert", "network_project_members:member_update",
-      "network_project_members:member_delete"];
+      "network_project_members:member_delete", "network_project_activity:activity_read",
+      "network_project_activity:activity_insert", "network_project_invitations:invitation_read",
+      "network_project_invitations:invitation_insert", "network_project_invitations:invitation_update"];
     if (policies.rows.length !== expected.length ||
       expected.some((name) => !policies.rows.some((p) => `${p.tablename}:${p.policyname}` === name)))
       throw new Error("Unexpected subject policies");
@@ -161,7 +177,7 @@ export class PostgresProjects implements ProjectRepository {
   async get(subject: string, id: string): Promise<StoredProject | null> {
     return this.transaction(subject, async (client) => {
       const result = await client.query<Row>(
-        `SELECT p.id, p.name, p.topology, p.revision, p.updated_at, ${accessRole}
+        `SELECT p.id, p.name, p.topology, p.dossier, p.revision, p.updated_at, ${accessRole}
          FROM public.network_projects p WHERE p.id = $2`,
         [subject, id],
       );
@@ -175,13 +191,14 @@ export class PostgresProjects implements ProjectRepository {
   ): Promise<void> {
     await client.query(
       `INSERT INTO public.network_project_revisions
-      (owner_subject, project_id, revision, name, topology) VALUES ($1, $2, $3, $4, $5::jsonb)`,
+      (owner_subject, project_id, revision, name, topology, dossier) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)`,
       [
         subject,
         item.id,
         item.revision,
         item.name,
         JSON.stringify(item.topology),
+        item.dossier ? JSON.stringify(item.dossier) : null,
       ],
     );
     const usage = await client.query<{ total: string; count: string }>(
@@ -211,12 +228,13 @@ export class PostgresProjects implements ProjectRepository {
       if (count.rows[0].count >= MAX_PROJECTS) throw new ProjectQuotaError();
       const result = await client.query<Row>(
         `INSERT INTO public.network_projects
-        (owner_subject, id, name, topology, revision) VALUES ($1, $2, $3, $4::jsonb, 1)
-        RETURNING id, name, topology, revision, updated_at`,
-        [subject, randomUUID(), content.name, JSON.stringify(content.topology)],
+        (owner_subject, id, name, topology, dossier, revision) VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, 1)
+        RETURNING id, name, topology, dossier, revision, updated_at`,
+        [subject, randomUUID(), content.name, JSON.stringify(content.topology), content.dossier ? JSON.stringify(content.dossier) : null],
       );
       const item = project(result.rows[0]);
       await this.saveRevision(client, subject, item);
+      await this.log(client, subject, item.id, "created", item.revision);
       return item;
     });
   }
@@ -239,9 +257,9 @@ export class PostgresProjects implements ProjectRepository {
       );
       const result = await client.query<Row>(
         `UPDATE public.network_projects
-        SET name = $4, topology = $5::jsonb, revision = revision + 1, updated_at = now()
+        SET name = $4, topology = $5::jsonb, dossier = $7::jsonb, revision = revision + 1, updated_at = now()
         WHERE owner_subject = $1 AND id = $2 AND revision = $3 AND revision < $6
-        RETURNING id, name, topology, revision, updated_at`,
+        RETURNING id, name, topology, dossier, revision, updated_at`,
         [
           entry.owner_subject,
           id,
@@ -249,6 +267,7 @@ export class PostgresProjects implements ProjectRepository {
           content.name,
           JSON.stringify(content.topology),
           MAX_REVISIONS,
+          content.dossier ? JSON.stringify(content.dossier) : null,
         ],
       );
       if (!result.rows[0]) return null;
@@ -258,7 +277,118 @@ export class PostgresProjects implements ProjectRepository {
       // The update above must pass the editor RLS policy before changing context.
       await client.query("SELECT set_config('app.subject', $1, true)", [entry.owner_subject]);
       await this.saveRevision(client, entry.owner_subject, item);
+      await this.log(client, entry.owner_subject, id, "updated", item.revision);
       return item;
+    });
+  }
+  private async log(client: PoolClient, owner: string, id: string, action: string, revision?: number): Promise<void> {
+    await client.query(
+      `INSERT INTO public.network_project_activity (id, owner_subject, project_id, action, revision)
+       VALUES ($1, $2, $3, $4, $5)`, [randomUUID(), owner, id, action, revision ?? null]);
+  }
+  async history(subject: string, id: string): Promise<HistoryEntry[] | null> {
+    if (!(await this.get(subject, id))) return null;
+    return this.transaction(subject, async client => {
+      const result = await client.query<{revision: number; name: string; created_at: Date}>(
+        `SELECT revision, name, created_at FROM public.network_project_revisions
+         WHERE project_id = $1 ORDER BY revision DESC LIMIT 1000`, [id]);
+      return result.rows.map(r => ({ revision: r.revision, name: r.name, createdAt: r.created_at.toISOString() }));
+    });
+  }
+  async snapshot(subject: string, id: string, revision: number): Promise<StoredProject | null> {
+    return this.transaction(subject, async client => {
+      const result = await client.query<Row>(
+        `SELECT p.id, r.name, r.topology, r.dossier, r.revision, r.created_at AS updated_at, ${accessRole}
+         FROM public.network_projects p JOIN public.network_project_revisions r
+           ON r.owner_subject = p.owner_subject AND r.project_id = p.id
+         WHERE p.id = $2 AND r.revision = $3`, [subject, id, revision]);
+      return result.rows[0] ? project(result.rows[0]) : null;
+    });
+  }
+  async activity(subject: string, id: string): Promise<ActivityEntry[] | null> {
+    if (!(await this.get(subject, id))) return null;
+    return this.transaction(subject, async client => {
+      const result = await client.query<{id: string; action: string; revision: number | null; created_at: Date}>(
+        `SELECT id, action, revision, created_at FROM public.network_project_activity
+         WHERE project_id = $1 ORDER BY created_at DESC, id DESC LIMIT 100`, [id]);
+      return result.rows.map(r => ({ id: r.id, action: r.action, ...(r.revision ? {revision: r.revision} : {}), createdAt: r.created_at.toISOString() }));
+    });
+  }
+  async invitations(subject: string, id: string): Promise<Invitation[] | null> {
+    return this.transaction(subject, async client => {
+      if (!(await this.owns(client, subject, id))) return null;
+      const result = await client.query<{id: string; invitee_subject: string; role: MemberRole; expires_at: Date; status: string}>(
+        `SELECT id, invitee_subject, role, expires_at, CASE WHEN accepted_at IS NOT NULL THEN 'accepted'
+         WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at <= now() THEN 'expired' ELSE 'pending' END AS status
+         FROM public.network_project_invitations WHERE owner_subject = $1 AND project_id = $2
+         ORDER BY expires_at DESC LIMIT 100`, [subject, id]);
+      return result.rows.map(r => ({id: r.id, subject: r.invitee_subject, role: r.role, expiresAt: r.expires_at.toISOString(), status: r.status}));
+    });
+  }
+  async invite(subject: string, id: string, member: ProjectMember): Promise<CreatedInvitation | null> {
+    return this.transaction(subject, async client => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [subject]);
+      if (subject === member.subject || !(await this.owns(client, subject, id))) return null;
+      const total = await client.query<{count: number}>(
+        "SELECT count(*)::int AS count FROM public.network_project_invitations WHERE owner_subject = $1 AND project_id = $2",
+        [subject, id]);
+      if (total.rows[0].count >= 1000) throw new ProjectQuotaError();
+      const pending = await client.query<{count: number}>(
+        `SELECT count(*)::int AS count FROM public.network_project_invitations
+         WHERE owner_subject = $1 AND project_id = $2 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()`, [subject, id]);
+      if (pending.rows[0].count >= MAX_PROJECT_MEMBERS) throw new ProjectQuotaError();
+      await client.query(`UPDATE public.network_project_invitations SET revoked_at = now()
+        WHERE owner_subject = $1 AND project_id = $2 AND invitee_subject = $3 AND accepted_at IS NULL AND revoked_at IS NULL`,
+        [subject, id, member.subject]);
+      const token = randomBytes(32).toString("hex");
+      const hash = createHash("sha256").update(token).digest("hex");
+      const inviteId = randomUUID();
+      const result = await client.query<{expires_at: Date}>(
+        `INSERT INTO public.network_project_invitations (id, owner_subject, project_id, invitee_subject, role, token_hash, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now() + interval '24 hours') RETURNING expires_at`,
+        [inviteId, subject, id, member.subject, member.role, hash]);
+      await this.log(client, subject, id, "member_invited");
+      return {id: inviteId, token, expiresAt: result.rows[0].expires_at.toISOString()};
+    });
+  }
+  async revokeInvite(subject: string, id: string, invitationId: string): Promise<boolean> {
+    return this.transaction(subject, async client => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [subject]);
+      if (!(await this.owns(client, subject, id))) return false;
+      const result = await client.query(`UPDATE public.network_project_invitations SET revoked_at = now()
+        WHERE owner_subject = $1 AND project_id = $2 AND id = $3 AND accepted_at IS NULL AND revoked_at IS NULL`,
+        [subject, id, invitationId]);
+      if (result.rowCount) await this.log(client, subject, id, "invite_revoked");
+      return result.rowCount === 1;
+    });
+  }
+  async acceptInvite(subject: string, token: string): Promise<string | null> {
+    const hash = createHash("sha256").update(token).digest("hex");
+    return this.transaction(subject, async client => {
+      const found = await client.query<{owner_subject: string; project_id: string}>(
+        `SELECT owner_subject, project_id FROM public.network_project_invitations
+         WHERE token_hash = $1 AND invitee_subject = $2 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()`,
+        [hash, subject]);
+      if (!found.rows[0]) return null;
+      const {owner_subject: owner, project_id: id} = found.rows[0];
+      // Serialize all membership changes on the owner, then recheck the invitation.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [owner]);
+      await client.query("SELECT set_config('app.subject', $1, true)", [owner]);
+      const active = await client.query<{role: MemberRole}>(
+        `SELECT role FROM public.network_project_invitations WHERE token_hash = $1 AND owner_subject = $2
+         AND invitee_subject = $3 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now() FOR UPDATE`,
+        [hash, owner, subject]);
+      if (!active.rows[0]) return null;
+      const count = await client.query<{count: number; present: boolean}>(
+        `SELECT count(*)::int AS count, coalesce(bool_or(member_subject = $3), false) AS present
+         FROM public.network_project_members WHERE owner_subject = $1 AND project_id = $2`, [owner, id, subject]);
+      if (count.rows[0].count >= MAX_PROJECT_MEMBERS && !count.rows[0].present) throw new ProjectQuotaError();
+      await client.query(`INSERT INTO public.network_project_members (owner_subject, project_id, member_subject, role)
+        VALUES ($1, $2, $3, $4) ON CONFLICT (owner_subject, project_id, member_subject) DO UPDATE SET role = EXCLUDED.role`,
+        [owner, id, subject, active.rows[0].role]);
+      await client.query("UPDATE public.network_project_invitations SET accepted_at = now() WHERE token_hash = $1", [hash]);
+      await this.log(client, owner, id, "member_joined");
+      return id;
     });
   }
   private async owns(client: PoolClient, subject: string, id: string): Promise<boolean> {
@@ -283,16 +413,15 @@ export class PostgresProjects implements ProjectRepository {
     return this.transaction(subject, async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [subject]);
       if (subject === member.subject || !(await this.owns(client, subject, id))) return false;
-      const count = await client.query<{ count: number; present: boolean }>(
-        `SELECT count(*)::int AS count, coalesce(bool_or(member_subject = $3), false) AS present
-         FROM public.network_project_members WHERE owner_subject = $1 AND project_id = $2`, [subject, id, member.subject]);
-      if (count.rows[0].count >= MAX_PROJECT_MEMBERS && !count.rows[0].present) throw new ProjectQuotaError();
-      await client.query(
-        `INSERT INTO public.network_project_members (owner_subject, project_id, member_subject, role)
-         VALUES ($1, $2, $3, $4) ON CONFLICT (owner_subject, project_id, member_subject)
-         DO UPDATE SET role = EXCLUDED.role`,
-        [subject, id, member.subject, member.role],
-      );
+      const changed = await client.query(
+        `UPDATE public.network_project_members SET role = $4
+         WHERE owner_subject = $1 AND project_id = $2 AND member_subject = $3`,
+        [subject, id, member.subject, member.role]);
+      if (!changed.rowCount) return false;
+      await client.query(`UPDATE public.network_project_invitations SET revoked_at = now()
+        WHERE owner_subject = $1 AND project_id = $2 AND invitee_subject = $3 AND accepted_at IS NULL AND revoked_at IS NULL`,
+        [subject, id, member.subject]);
+      await this.log(client, subject, id, "member_changed");
       return true;
     });
   }
@@ -300,10 +429,13 @@ export class PostgresProjects implements ProjectRepository {
     return this.transaction(subject, async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [subject]);
       if (!(await this.owns(client, subject, id))) return false;
+      await client.query(`UPDATE public.network_project_invitations SET revoked_at = now()
+        WHERE owner_subject = $1 AND project_id = $2 AND invitee_subject = $3 AND accepted_at IS NULL AND revoked_at IS NULL`, [subject, id, member]);
       await client.query(
         "DELETE FROM public.network_project_members WHERE owner_subject = $1 AND project_id = $2 AND member_subject = $3",
         [subject, id, member],
       );
+      await this.log(client, subject, id, "member_removed");
       return true;
     });
   }

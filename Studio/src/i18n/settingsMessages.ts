@@ -1,4 +1,12 @@
 export const settingsMessages: Record<string, readonly [string]> = {
+  "Profil de trafic simulé": ["Simulated traffic profile"],
+  "Déclarez les règles et routes prévues. Configurez et vérifiez ces éléments sur FortiOS avant la mise en service.": ["Declare the planned rules and routes. Configure and verify them on FortiOS before deployment."],
+  "Déclarer le profil": ["Declare profile"],
+  "Services autorisés (séparés par des virgules)": ["Allowed services (comma-separated)"],
+  "Règle LAN vers tunnel": ["LAN-to-tunnel rule"],
+  "Règle tunnel vers LAN": ["Tunnel-to-LAN rule"],
+  "Route vers le réseau distant via le tunnel": ["Route to the remote network through the tunnel"],
+  "Route de rejet de secours": ["Backup discard route"],
   "VRF IPv4 (facultative)": ["IPv4 VRF (optional)"],
   "Une VRF isole la table de routage. Ce profil accepte les interfaces IPv4 physiques et les routes statiques.": ["A VRF isolates the routing table. This profile supports physical IPv4 interfaces and static routes."],
   "Annonces IPv6 et DHCPv6": ["IPv6 advertisements and DHCPv6"],

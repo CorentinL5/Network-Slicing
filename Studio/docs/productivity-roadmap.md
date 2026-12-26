@@ -38,6 +38,15 @@ Comparer la durée et les erreurs sur un même scénario (switch VLAN/trunk, rou
 - Compléter la collaboration avec révisions consultables, journal d'activité, dossiers clients synchronisés, invitation vérifiée, sauvegardes et récupération testées. Valider les quotas et accès avec des essais concurrents.
 - Préparer un environnement de préproduction isolé, CI de sécurité et procédure de mise en service. Définir les limites et le prix de l'offre Pro après essais avec des techniciens. Garder la facturation en environnement de test jusqu'à validation.
 
+## V0.7.15 — Qualification et bêta professionnelle
+
+1. Qualifier les scripts Cisco IOS XE, FortiOS et RouterOS avec versions et équipements de laboratoire autorisés. Importer preuves horodatées, commandes de vérification, résultat des tests positifs et négatifs, références firmware et retour arrière.
+2. Étendre le moteur aux VPN avec routeurs WAN intermédiaires, plusieurs tunnels, NAT simultané et comportement de basculement mesurable. Étendre les profils à la demande : UniFi, Omada, Aruba, Alcatel-Lucent.
+3. Simplifier la préparation d'un équipement isolé : modèles personnels, recherche de configuration, comparaison, export copier-coller, contrôle syntaxique indépendant. Mesurer le temps réel avec techniciens et étudiants.
+4. Déployer une préproduction autorisée avec deux noms DNS, HTTPS, sauvegardes restaurées, surveillance, alertes et revue de sécurité isolée. Qualifier les rôles, les quotas, les invitations et la concurrence.
+5. Tester Paddle Sandbox, les droits Pro côté serveur et le parcours d'inscription. Valider le prix avec les utilisateurs pilotes avant facturation réelle.
+6. Améliorer le chargement mobile en séparant les modules de génération, PDF et cloud ; vérifier accessibilité, clavier, thèmes et écrans étroits.
+
 ## Sécurité
 
 Pas de connexion directe aux équipements. Les scripts sont des propositions contrôlées par profil et version. Une mise à jour réelle requiert une configuration observée, une sauvegarde et un accès de récupération; aucun mot de passe n'est sauvegardé dans les modèles. Les commandes de retour arrière doivent correspondre à un état connu.

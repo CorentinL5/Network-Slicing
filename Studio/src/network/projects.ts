@@ -165,6 +165,7 @@ const deviceShape = {
         localPrefix: true,
         remoteNetwork: true,
         remotePrefix: true,
+        traffic: { services: [true], outbound: true, inbound: true, route: true, blackhole: true },
       },
     ],
     relays: [{ interface: true, server: true }],
@@ -520,7 +521,9 @@ function validFirewall(value: unknown): boolean {
         text(item.localNetwork) &&
         integer(item.localPrefix, 0, 32) &&
         text(item.remoteNetwork) &&
-        integer(item.remotePrefix, 0, 32),
+        integer(item.remotePrefix, 0, 32) &&
+        optional(item.traffic, traffic => record(traffic) && listOf(traffic.services, text) &&
+          ["outbound", "inbound", "route", "blackhole"].every(key => typeof traffic[key] === "boolean")),
     ) &&
     listOf(
       value.relays,

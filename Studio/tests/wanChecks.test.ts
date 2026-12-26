@@ -38,5 +38,5 @@ test("unrelated VPN does not make a local flow unknown", () => {
   };
   assert.equal(simulatePing(topology, "0", "1").status, "reachable");
   topology.siteLinks = [{ id: "vpn", source: "0", target: "2", transport: "vpn" }];
-  assert.equal(simulatePing(topology, "0", "1").status, "unknown");
+  assert.equal(simulatePing(topology, "0", "1").status, "reachable");
 });

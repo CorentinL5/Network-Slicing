@@ -273,6 +273,30 @@ export function FortiGateSettings({
           { key: "remotePrefix", label: "Préfixe distant", number: true },
         ]}
       />
+      {fw.vpn.map((vpn, index) => <details className="settings-section" key={`${vpn.name}-traffic-${index}`}>
+        <summary>{vpn.name} · {t("Profil de trafic simulé")}</summary>
+        <p>{t("Déclarez les règles et routes prévues. Configurez et vérifiez ces éléments sur FortiOS avant la mise en service.")}</p>
+        {!vpn.traffic && <button type="button" onClick={() => set("vpn", fw.vpn.map((v, i) => i === index ? {
+          ...v, traffic: { services: ["PING"], outbound: false, inbound: false, route: false, blackhole: true }
+        } : v))}>{t("Déclarer le profil")}</button>}
+        {vpn.traffic && <div className="settings-grid">
+          <label>{t("Services autorisés (séparés par des virgules)")}
+            <input value={vpn.traffic.services.join(", ")} onChange={e => set("vpn", fw.vpn.map((v, i) => i === index && v.traffic ? {
+              ...v, traffic: { ...v.traffic, services: e.target.value.split(",").map(s => s.trim().toUpperCase()) }
+            } : v))}/>
+          </label>
+          {([
+            ["outbound", "Règle LAN vers tunnel"],
+            ["inbound", "Règle tunnel vers LAN"],
+            ["route", "Route vers le réseau distant via le tunnel"],
+            ["blackhole", "Route de rejet de secours"],
+          ] as const).map(([field, label]) => <label className="check" key={field}>
+            <input type="checkbox" checked={vpn.traffic![field]} onChange={e => set("vpn", fw.vpn.map((v, i) =>
+              i === index && v.traffic ? { ...v, traffic: { ...v.traffic, [field]: e.target.checked } } : v))}/>
+            {t(label)}
+          </label>)}
+        </div>}
+      </details>)}
       {fw.vpn.length > 0 && <details className="settings-section">
         <summary>{t("Mise en service IPsec sur les deux sites")}</summary>
         {fw.vpn.map(v => <p key={v.name}>{v.name} · {v.interface} · {v.remoteGateway || "?"} · {v.localNetwork}/{v.localPrefix} ↔ {v.remoteNetwork || "?"}/{v.remotePrefix}</p>)}

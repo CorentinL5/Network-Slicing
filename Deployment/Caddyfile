@@ -14,6 +14,9 @@
   handle /api {
     redir /api/ 308
   }
+  handle /api/healthz {
+    respond "Not Found" 404
+  }
   handle_path /api/* {
     reverse_proxy platform:3000
   }

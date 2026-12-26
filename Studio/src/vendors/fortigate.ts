@@ -570,6 +570,40 @@ export const fortigateAdapter: VendorAdapter = {
       );
       instructions += ` SNMPv3 : dans System > SNMP, activez SNMP et créez l’utilisateur ${username} avec le niveau auth-priv. Saisissez séparément les secrets d’authentification et de confidentialité. Limitez les requêtes et notifications au gestionnaire ${manager}. Sur l’interface de gestion, autorisez SNMP sans retirer les accès existants. Documentation : https://docs.fortinet.com/document/fortigate/7.4.0/cli-reference/55620/config-system-snmp-user`;
     }
+    const vpnCandidates: string[] = [];
+    for (const vpn of device.firewall?.vpn ?? []) {
+      const traffic = vpn.traffic;
+      if (!traffic) continue;
+      const localPorts = device.ports.filter(port => port.enabled && port.address && port.name !== vpn.interface && port.zone !== "wan" && port.prefix === vpn.localPrefix && networkOf(port.address, port.prefix) === networkOf(vpn.localNetwork, vpn.localPrefix));
+      if (vpn.name.length > 15 || device.ports.some(port => port.name === vpn.name) || localPorts.length !== 1 || traffic.services.some(service => !services.has(service)) || ((traffic.inbound || traffic.outbound) && !traffic.services.length)) {
+        instructions += `\nVPN ${vpn.name}: candidate CLI unavailable. Check the tunnel name, local interface and services.`;
+        continue;
+      }
+      const local = `NSVPN_${vpn.name}_L`, remote = `NSVPN_${vpn.name}_R`;
+      const policyNames = [`NSVPN_${vpn.name}_OUT`, `NSVPN_${vpn.name}_IN`];
+      const fw = device.firewall!;
+      if ([...fw.objects, ...fw.vips].some(object => [local, remote].includes(object.name)) || fw.policies.some(policy => policyNames.includes(policy.name))) {
+        instructions += `\nVPN ${vpn.name}: candidate CLI unavailable because generated names overlap existing names.`;
+        continue;
+      }
+      const port = requireName(localPorts[0].name), tunnel = requireName(vpn.name);
+      vpnCandidates.push(`# ${vpn.name}: create the named IPsec interface and review existing routes, objects and policy order first.`);
+      if (traffic.route || traffic.blackhole) {
+        vpnCandidates.push("config router static");
+        if (traffic.route) vpnCandidates.push(" edit 0", `  set dst ${vpn.remoteNetwork} ${subnetMask(vpn.remotePrefix)}`, `  set device ${tunnel}`, "  set distance 10", " next");
+        if (traffic.blackhole) vpnCandidates.push(" edit 0", `  set dst ${vpn.remoteNetwork} ${subnetMask(vpn.remotePrefix)}`, "  set blackhole enable", "  set distance 200", " next");
+        vpnCandidates.push("end");
+      }
+      if (traffic.outbound || traffic.inbound) {
+        vpnCandidates.push("config firewall address", ` edit ${requireName(local)}`, `  set subnet ${vpn.localNetwork} ${subnetMask(vpn.localPrefix)}`, " next", ` edit ${requireName(remote)}`, `  set subnet ${vpn.remoteNetwork} ${subnetMask(vpn.remotePrefix)}`, " next", "end", "config firewall policy");
+        for (const outbound of [true, false]) {
+          if (!(outbound ? traffic.outbound : traffic.inbound)) continue;
+          vpnCandidates.push(" edit 0", `  set name ${requireName(policyNames[outbound ? 0 : 1])}`, `  set srcintf ${outbound ? port : tunnel}`, `  set dstintf ${outbound ? tunnel : port}`, `  set srcaddr ${requireName(outbound ? local : remote)}`, `  set dstaddr ${requireName(outbound ? remote : local)}`, "  set action accept", '  set schedule "always"', `  set service ${traffic.services.map(requireName).join(" ")}`, "  set nat disable", "  set logtraffic all", " next");
+        }
+        vpnCandidates.push("end");
+      }
+    }
+    if (vpnCandidates.length) instructions += "\n\nVPN: separate CLI candidate for declared routes and policies. Create IPsec interfaces and enter authentication secrets locally first. Review names, existing routes and rule order before use in a test environment.";
     const candidate = fortigateSdwanCandidate(device);
     if (candidate) {
       instructions += "\n\nCandidat CLI SD-WAN dans le fichier séparé joint au dossier. " +
@@ -581,7 +615,10 @@ export const fortigateAdapter: VendorAdapter = {
       filename: `${device.hostname}.conf`,
       text: lines.join("\n") + "\n",
       instructions,
-      ...(candidate ? { attachments: [{ filename: `${device.hostname}-sdwan-candidat.conf`, text: candidate }] } : {}),
+      ...((candidate || vpnCandidates.length) ? { attachments: [
+        ...(candidate ? [{ filename: `${device.hostname}-sdwan-candidat.conf`, text: candidate }] : []),
+        ...(vpnCandidates.length ? [{ filename: `${device.hostname}-vpn-candidat.conf`, text: vpnCandidates.join("\n") + "\n" }] : []),
+      ] } : {}),
     };
   },
 };

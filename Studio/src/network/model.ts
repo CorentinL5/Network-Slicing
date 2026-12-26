@@ -96,6 +96,8 @@ export interface FirewallSettings {
     localPrefix: number;
     remoteNetwork: string;
     remotePrefix: number;
+    /** Declared intent for the logical data-plane model. Apply and verify on FortiOS separately. */
+    traffic?: { services: string[]; outbound: boolean; inbound: boolean; route: boolean; blackhole: boolean };
   }[];
   relays: { interface: string; server: string }[];
 }

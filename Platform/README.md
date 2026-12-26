@@ -11,8 +11,8 @@ validator at runtime.
 2. Run `sql/001_projects.sql` once against a fresh PostgreSQL database using a
    migration owner. The migration creates the non-login
    `network_platform_app` role and the tables and policies.
-   Then run `sql/002_billing_sandbox.sql`, `sql/003_monitoring.sql` and
-   `sql/004_project_members.sql` in order. Apply only migrations that are not
+   Then run `sql/002_billing_sandbox.sql`, `sql/003_monitoring.sql`,
+   `sql/004_project_members.sql` and `sql/005_dossiers_collaboration.sql` in order. Apply only migrations that are not
    already installed. Migration 004 requires globally unique project UUIDs and
    stops if existing IDs collide. Apply it before starting this API version.
 3. Create a separate, unprivileged database login and grant it membership in
@@ -125,3 +125,41 @@ production paid rights. Existing project storage remains accessible in beta.
 References: [Paddle pricing](https://www.paddle.com/pricing),
 [transaction creation](https://developer.paddle.com/api-reference/transactions/create-transaction/),
 [subscription provisioning](https://developer.paddle.com/build/subscriptions/provision-access-webhooks/).
+
+
+## V0.7.14 project dossiers and collaboration
+
+Apply migration 005 after 004 before starting the API. It adds optional project
+dossier fields `client`, `reference`, `technician` and `scope` to project
+and immutable revision storage. The existing revision and payload quotas include
+dossier data. PUT replaces the complete project content, including the dossier.
+
+All routes below require a verified bearer token from the configured issuer.
+The project owner creates an invitation with
+`POST /projects/:id/invitations` and `{ "subject": "...", "role": "editor" }`.
+Roles are `editor` or `viewer`. The response contains an ID, a 64-character
+hex token and an ISO expiry time. Share the token through a secure channel with
+the intended person. The token is returned only once. The database stores its
+SHA-256 hash. Invitations expire after 24 hours and can be used once. The
+recipient signs in to the same issuer and submits `{ "token": "..." }` to
+`POST /invitations/accept`. The API compares the exact authenticated subject
+and returns `{ "projectId": "..." }` on success. Never put tokens in URLs or
+logs. An invalid, expired or revoked invitation returns 404.
+
+The owner can list invitations with GET and revoke a pending invitation with
+DELETE at `/projects/:id/invitations/:inviteId`. GET
+`/projects/:id/members` lists accepted members. PUT to that route changes
+the role of an existing member only. DELETE removes a member and revokes their
+pending invitations. The owner cannot grant access through PUT to a new subject.
+Previously granted members from migration 004 remain valid.
+
+Members can read `GET /projects/:id/history` and
+`GET /projects/:id/history/:revision` for revision metadata and a full
+snapshot. `GET /projects/:id/activity` returns the latest 100 events. These
+events start at migration 005. The history contains at most 1,000 revisions.
+Invitation lists return at most 100 records. Each project permits at most
+1,000 invitation records. Database operators must plan retention and backups.
+
+The internal `GET /healthz` endpoint returns `{"status":"ok"}` without
+authentication. It checks process liveness only. Block this route at the public
+reverse proxy if it is reserved for container health checks.

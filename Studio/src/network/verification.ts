@@ -94,6 +94,8 @@ export function verificationCommands(device: Device): string[] {
       "/system resource print",
       "/ip address print",
       "/ip route print",
+      ...(device.ports.some(port => port.subinterfaces?.length) ? ["/interface vlan print"] : []),
+      ...(device.dhcpPools?.length ? ["/ip dhcp-server print", "/ip dhcp-server lease print"] : []),
     ];
   if (device.vendor === "aruba")
     return [...common, "show version", "show vlan", "show interface brief"];
