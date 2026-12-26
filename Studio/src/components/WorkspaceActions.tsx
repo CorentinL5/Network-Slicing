@@ -57,7 +57,9 @@ export function StageActions({ stage, availability, run, summary }: {
   </div>;
 }
 
-export function CommandPalette({ availability, run, close }: {
+export function CommandPalette({ availability, run, close, devices = [], openDevice }: {
+  devices?: { id: string; name: string; description: string; keywords: string }[];
+  openDevice?: (id: string) => void;
   availability: Availability;
   run: (id: ActionId) => void;
   close: () => void;
@@ -70,28 +72,33 @@ export function CommandPalette({ availability, run, close }: {
   const matches = searchActions(query, availability);
   const results = query.trim() ? matches : matches.filter(action => suggestions.includes(action.id));
   const enabled = results.filter(action => !availability[action.id]?.disabled);
-  const current = enabled[Math.min(active, Math.max(0, enabled.length - 1))]?.id;
+  const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const tokens = normalize(query).trim().split(/\s+/).filter(Boolean);
+  const foundDevices = tokens.length ? devices.filter(device => tokens.every(token => normalize(`${device.name} ${device.description} ${device.keywords}`).includes(token))).slice(0, 30) : [];
+  const choices = [...foundDevices.map(device => ({ id: device.id, device: true as const })), ...enabled.map(action => ({ id: action.id, device: false as const }))];
+  const current = choices[Math.min(active, Math.max(0, choices.length - 1))];
   useEffect(() => {
     const frame = requestAnimationFrame(() => input.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
-  return <Modal title={language === "fr" ? "Rechercher une action" : "Find an action"} close={close}>
+  return <Modal title={language === "fr" ? "Rechercher une action ou un équipement" : "Find an action or device"} close={close}>
     <div className="command-palette">
-      <label className="command-search"><Search size={20}/><input ref={input} value={query} aria-label={language === "fr" ? "Rechercher une action" : "Find an action"}
-        placeholder={language === "fr" ? "VLAN, OSPF, scripts, CVE…" : "VLAN, OSPF, scripts, CVEs…"}
+      <label className="command-search"><Search size={20}/><input ref={input} value={query} aria-label={language === "fr" ? "Rechercher une action ou un équipement" : "Find an action or device"}
+        placeholder={language === "fr" ? "Nom, IP, VLAN, OSPF…" : "Name, IP, VLAN, OSPF…"}
         onChange={event => { setQuery(event.target.value); setActive(0); }}
         onKeyDown={event => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            setActive(index => Math.max(0, Math.min(enabled.length - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
-          } else if (event.key === "Enter" && current) { event.preventDefault(); run(current); }
+            setActive(index => Math.max(0, Math.min(choices.length - 1, index + (event.key === "ArrowDown" ? 1 : -1))));
+          } else if (event.key === "Enter" && current) { event.preventDefault(); if (current.device) openDevice?.(current.id); else run(current.id); }
         }}/></label>
       <div className="command-results">
+        {foundDevices.map(device => <button key={device.id} className={`workspace-action ${current?.device && current.id === device.id ? "highlighted" : ""}`} onClick={() => openDevice?.(device.id)}><Network size={18}/><span><strong>{device.name}</strong><small>{device.description}</small></span></button>)}
         {results.map(action => <div key={action.id} className="command-result">
-          <ActionButton key={action.id} action={action} availability={availability} run={run} active={current === action.id}/>
+          <ActionButton key={action.id} action={action} availability={availability} run={run} active={!current?.device && current?.id === action.id}/>
           <span className="command-category">{stages[action.stage][language]}</span>
         </div>)}
-        {!results.length && <p>{language === "fr" ? "Aucune action correspondante." : "No matching action."}</p>}
+        {!results.length && !foundDevices.length && <p>{language === "fr" ? "Aucune action correspondante." : "No matching action."}</p>}
       </div>
     </div>
   </Modal>;

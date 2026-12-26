@@ -1,10 +1,10 @@
 import { useLanguage } from "../i18n/Language";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./device-editor.css";
 import { BookOpen, Settings2, ClipboardCheck, Eye, Network, Server, SlidersHorizontal, Trash2 } from "lucide-react";
 import type { Device } from "../network/model";
 import type { PlannedSubnet, Site } from "../network/projects";
-import { DeviceSettings, type DeviceSection } from "./DeviceSettings";
+import { DeviceSettings, type DeviceSection, type DeviceTechnology } from "./DeviceSettings";
 import { canBulkEditPorts } from "../network/bulkPorts";
 import { BulkPortEditor } from "./BulkPortEditor";
 import { TechnologyGuide } from "./TechnologyGuide";
@@ -18,6 +18,14 @@ import {
 } from "../vendors/capabilities";
 import { vendors } from "../vendors";
 import { capabilityLabels, coverageLabels, qualificationForDevice } from "../network/qualification";
+
+type SettingsSection = Exclude<DeviceSection, "all">;
+const technologySections: Record<DeviceTechnology, SettingsSection> = {
+  vlan: "interfaces", wifi: "interfaces", stp: "advanced", etherchannel: "advanced",
+  ospf: "services", nat: "services", dhcp: "services", acl: "services",
+  ntp: "services", snmp: "services", bgp: "services", vrrp: "services",
+};
+
 export function DeviceEditor({
   device,
   sites,
@@ -30,6 +38,9 @@ export function DeviceEditor({
   mediaProfiles,
   onMedia,
   onRemove,
+  initialPort,
+  initialSection,
+  initialTechnology,
 }: {
   device: Device;
   sites: Site[];
@@ -42,15 +53,58 @@ export function DeviceEditor({
   mediaProfiles: PortProfile[];
   onMedia: (port: string, media: Medium[]) => void;
   onRemove: () => void;
+  initialPort?: string;
+  initialSection?: SettingsSection;
+  initialTechnology?: DeviceTechnology;
 }) {
   const { t, language } = useLanguage();
-  const [tab, setTab] = useState<Exclude<DeviceSection, "all"> | "guide" | "verify" | "preview">("general");
+  const editorRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<SettingsSection | "guide" | "verify" | "preview">(
+    () => initialTechnology ? technologySections[initialTechnology] : initialPort ? "interfaces" : initialSection ?? "general"
+  );
+  const [target, setTarget] = useState<{ technology?: DeviceTechnology; port?: boolean } | null>(
+    () => initialTechnology ? { technology: initialTechnology } : initialPort ? { port: true } : null
+  );
   const [mode, setMode] = useState<"guided" | "advanced">(() => {
+    if (initialPort || initialSection || initialTechnology) return "guided";
     try { return localStorage.getItem("network-studio-editor-mode") === "advanced" ? "advanced" : "guided"; }
     catch { return "guided"; }
   });
+  useEffect(() => {
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      const root = editorRef.current;
+      if (!root) return;
+      let element = target.port
+        ? root.querySelector<HTMLElement>("[data-port-picker]")
+        : root.querySelector<HTMLElement>(`[data-technology="${target.technology}"]`);
+      // Shared service forms expose native disclosure headings.
+      if (!element && target.technology) {
+        element = Array.from(root.querySelectorAll<HTMLElement>("summary, label"))
+          .find(item => item.textContent?.toUpperCase().includes(target.technology!.toUpperCase())) ?? null;
+      }
+      if (!element) return;
+      let parent: HTMLElement | null = element;
+      while (parent && parent !== root) {
+        if (parent instanceof HTMLDetailsElement) parent.open = true;
+        parent = parent.parentElement;
+      }
+      const focus = element instanceof HTMLDetailsElement
+        ? element.querySelector<HTMLElement>("summary") ?? element
+        : element.querySelector<HTMLElement>("h3, select, input") ?? element;
+      if (!focus.matches("button, input, select, summary, a[href]")) focus.tabIndex = -1;
+      focus.focus({ preventScroll: true });
+      focus.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target, tab]);
+  const navigate = (section: SettingsSection, technology?: DeviceTechnology) => {
+    setTab(section);
+    setTarget(technology ? { technology } : null);
+  };
   const updateMode = (next: "guided" | "advanced") => {
     setMode(next);
+    setTarget(null);
     if (tab !== "guide" && tab !== "verify" && tab !== "preview") setTab("general");
     try { localStorage.setItem("network-studio-editor-mode", next); } catch { /* Storage may be disabled. */ }
   };
@@ -68,7 +122,7 @@ export function DeviceEditor({
     ...(hasAdvanced ? [{ id: "advanced" as const, label: label("Commutation avancée", "Advanced switching"), icon: SlidersHorizontal }] : []),
   ];
   return (
-    <div className={`device-editor mode-${mode}`}>
+    <div ref={editorRef} className={`device-editor mode-${mode}`}>
       <div className="editor-toolbar">
         <label>{label("Présentation", "View")}
           <select value={mode} onChange={event => updateMode(event.target.value as "guided" | "advanced")}>
@@ -77,16 +131,41 @@ export function DeviceEditor({
           </select>
         </label>
         <div className="editor-actions">
-          {!settingsTab && <button onClick={() => setTab("general")}><Settings2 size={16}/>{t("Configuration")}</button>}
-          <button className={tab === "guide" ? "active" : ""} onClick={() => setTab("guide")}><BookOpen size={16} />{t("Comprendre")}</button>
-          <button className={tab === "verify" ? "active" : ""} onClick={() => setTab("verify")}><ClipboardCheck size={16} />{t("Vérifier")}</button>
-          <button className={tab === "preview" ? "active" : ""} onClick={() => setTab("preview")}><Eye size={16} />{label("Aperçu", "Preview")}</button>
+          {!settingsTab && <button onClick={() => { setTarget(null); setTab("general"); }}><Settings2 size={16}/>{t("Configuration")}</button>}
+          <button className={tab === "guide" ? "active" : ""} onClick={() => { setTarget(null); setTab("guide"); }}><BookOpen size={16} />{t("Comprendre")}</button>
+          <button className={tab === "verify" ? "active" : ""} onClick={() => { setTarget(null); setTab("verify"); }}><ClipboardCheck size={16} />{t("Vérifier")}</button>
+          <button className={tab === "preview" ? "active" : ""} onClick={() => { setTarget(null); setTab("preview"); }}><Eye size={16} />{label("Aperçu", "Preview")}</button>
         </div>
       </div>
       {settingsTab && mode === "guided" && <nav className="editor-sections" aria-label={label("Sections de configuration", "Configuration sections")}>
         {sections.map(({ id, label: title, icon: Icon }) => <button key={id} className={tab === id ? "active" : ""}
-          aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}><Icon size={16}/>{title}</button>)}
+          aria-current={tab === id ? "page" : undefined} onClick={() => navigate(id)}><Icon size={16}/>{title}</button>)}
       </nav>}
+      {settingsTab && mode === "guided" && <label className="editor-quick-nav">
+        {label("Accès rapide", "Quick navigation")}
+        <select value="" onChange={event => {
+          const value = event.target.value as DeviceTechnology;
+          if (value) navigate(technologySections[value], value);
+        }}>
+          <option value="">{label("Choisir une fonction…", "Choose a feature…")}</option>
+          {(device.vendor !== "generic-unmanaged" && (device.kind === "switch" || device.kind === "ap")) && <option value="vlan">VLAN</option>}
+          {device.kind === "ap" && <option value="wifi">Wi-Fi / SSID</option>}
+          {device.vendor === "cisco" && (device.kind === "switch" || device.kind === "ap") && <>
+            <option value="stp">Spanning Tree</option><option value="etherchannel">EtherChannel</option>
+          </>}
+          {hasServices && (device.vendor === "fortinet" || device.vendor === "cisco" && device.kind === "router") && <>
+            <option value="ospf">OSPF</option><option value="dhcp">DHCP</option>
+          </>}
+          {(device.kind === "server" || device.kind === "nas") && <option value="dhcp">DHCP</option>}
+          {device.vendor === "cisco" && device.kind === "router" && <>
+            <option value="nat">NAT</option><option value="acl">ACL</option>
+            <option value="bgp">BGP</option><option value="vrrp">VRRP</option>
+          </>}
+          {device.vendor === "cisco" && device.kind !== "pc" && <>
+            <option value="ntp">NTP</option><option value="snmp">SNMP</option>
+          </>}
+        </select>
+      </label>}
       {show("general") && <>
         <div className="settings-grid">
           <label>{t("Site")}<select value={siteId} onChange={e => change({ siteId: e.target.value })}>
@@ -108,7 +187,7 @@ export function DeviceEditor({
       </details>}
       {settingsTab && <DeviceSettings
         key={"settings-" + device.ports.map(port => port.name).join("|")}
-        device={device} plan={plan} occupied={occupied} change={change}
+        device={device} plan={plan} occupied={occupied} change={change} initialPort={initialPort}
         section={mode === "advanced" ? "all" : tab}
       />}
       {show("general") && <button className="danger full" onClick={onRemove}><Trash2 size={16}/>{t("Supprimer l’équipement")}</button>}

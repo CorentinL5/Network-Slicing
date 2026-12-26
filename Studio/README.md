@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.7)
+# Network Studio v7 (0.7.8)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -60,6 +60,12 @@ Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directemen
 Aucune connexion directe aux appareils n’est effectuée. Les configurations peuvent être exportées pour le laboratoire ou pour une intervention préparée avec des essais déclarés. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
 
 ## Architecture
+
+### V7.8 — Atelier d’ingénierie
+
+- Thèmes clair et sombre, commandes du plan et sélection contextuelle. Clic pour sélectionner, double-clic pour configurer, clic sur un numéro de port pour accéder directement à ses réglages.
+- Sélection multiple, duplication, alignement, espacement, grille et suppression annulable. Les copies conservent les adresses et nécessitent une vérification des conflits.
+- Recherche par équipement ou action, configuration en brouillon avec enregistrement explicite et accès rapide aux fonctions compatibles.
 
 ### V7.7 — Bibliothèque de projets
 

@@ -19,9 +19,9 @@ import { coverageLabels, versionLabels, type DossierQualification } from "./qual
 const PAGE_WIDTH = 595.28;
 const PAGE_HEIGHT = 841.89;
 const MARGIN = 46;
-const ink = rgb(0.13, 0.21, 0.31);
+const ink = rgb(0.14, 0.17, 0.18);
 const muted = rgb(0.36, 0.43, 0.5);
-const blue = rgb(0.12, 0.34, 0.58);
+const blue = rgb(0.66, 0.27, 0.16);
 
 function printable(value: string, font: PDFFont) {
   return [...value.replace(/\s+/g, " ")]

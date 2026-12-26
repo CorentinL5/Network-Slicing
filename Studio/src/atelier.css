@@ -1,0 +1,74 @@
+/* Atelier: a warm drawing surface, precision chrome and copper actions. */
+:root { --paper:#f4f2ee; --surface:#fffefa; --ink:#242a2c; --subtle:#626b6a; --line:#d8d5ce; --grid-dot:#bdb9b0; --accent:#a94429; --accent-hover:#87351f; --accent-soft:#f7e8df; --chrome:#252b2d; --chrome-ink:#eaece8; --panel:#faf9f6; --shadow:0 12px 32px #26232012; color:var(--ink); background:var(--paper); font-family:"Segoe UI", Inter, Arial, sans-serif; }
+:root[data-theme="dark"] { --paper:#1c2224; --surface:#293033; --ink:#f0ede6; --subtle:#b9c3c0; --line:#495354; --grid-dot:#505a5a; --accent:#e39a76; --accent-hover:#f2b69a; --accent-soft:#523a30; --chrome:#111719; --chrome-ink:#f5eee7; --panel:#242b2e; --shadow:0 12px 32px #0005; color-scheme:dark; }
+.studio, .workspace, .canvas, .workspace-popup .canvas .react-flow { background:var(--paper); color:var(--ink); }
+.topbar,.canvas-header,.mobile-canvas-tools,.studio footer { background:var(--surface); color:var(--ink); border-color:var(--line); }
+.topbar { box-shadow:none; border-bottom:1px solid var(--line); }
+.topbar .brand-mark { background:var(--chrome); border-radius:5px; color:#e7a987; }
+.brand strong { letter-spacing:-.045em!important; font-size:21px!important; font-weight:750; }
+.brand small,.app-version,.muted,.project-heading p,.saved { color:var(--subtle); }
+.workspace-rail { background:var(--chrome); border:0; padding:14px 8px; }
+.workspace-rail button { border-radius:4px; color:var(--chrome-ink); }
+.workspace-rail button.rail-active,.workspace-rail button:hover { color:#fff; background:#49443e; border-color:#9c654d; }
+.workspace-rail button.rail-active { box-shadow:inset 3px 0 #d5805c; }
+.stage-dock,.stage-dock-header,.desktop-catalog,.desktop-catalog .panel-heading,.catalog,.project-menu-actions,.studio-dialog,.dialog-content,.mobile-workspace-nav { background:var(--surface); color:var(--ink); border-color:var(--line); }
+.studio-dialog { border-radius:10px; box-shadow:0 20px 70px #171d22a0; }
+.studio-dialog .modal-header { background:var(--surface); border-color:var(--line); }
+.studio-dialog .modal-header h2,.stage-dock-header h2,.project-heading input { color:var(--ink); letter-spacing:-.02em; }
+.primary,.workspace-action.action-primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+.primary:hover,.workspace-action.action-primary:hover { background:var(--accent-hover); color:#fff; }
+:root[data-theme="dark"] .primary,:root[data-theme="dark"] .workspace-action.action-primary { color:#201713; }
+.secondary,.workspace-action,.catalog-item,.library-project,.library-tabs button,.device-editor .editor-actions button,.device-editor .editor-sections button,.icon-button { background:var(--surface); color:var(--ink); border-color:var(--line); }
+.workspace-action svg,.stage-group summary,.stage-actions h3,.library-folder h3,.library-history h3,.catalog-item small { color:var(--subtle); }
+.workspace-action:hover:not(:disabled),.workspace-action.highlighted,.library-project.selected,.library-tabs button.selected,.device-editor .editor-sections button.active,.device-editor .editor-actions button.active,.secondary:hover { background:var(--accent-soft); border-color:var(--accent); color:var(--ink); }
+.stage-group,.project-action-list,.library-history,.library-list,.library-version,.editor-toolbar,.editor-sections { border-color:var(--line)!important; }
+label { color:var(--subtle); }
+input,select,textarea { background:var(--surface); color:var(--ink); border-color:var(--line); border-radius:5px; }
+button:focus-visible,input:focus-visible,select:focus-visible { outline-color:var(--accent); }
+.drawing-toolbar { display:flex; flex:0 0 auto; align-items:center; gap:5px; padding:7px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+.drawing-toolbar button,.selection-tools button { display:flex; align-items:center; justify-content:center; gap:6px; min-height:34px; padding:7px 10px; color:var(--ink); border:1px solid transparent; border-radius:5px; background:transparent; font-size:12px; font-weight:650; }
+.drawing-toolbar button:hover,.selection-tools button:hover { background:var(--accent-soft); border-color:var(--line); }
+.drawing-toolbar .drawing-audit { margin-left:auto; color:var(--subtle); }
+.selection-tools { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); z-index:6; display:flex; align-items:center; gap:5px; padding:7px; background:var(--surface); border:1px solid var(--line); border-radius:8px; box-shadow:var(--shadow); max-width:calc(100% - 110px); flex-wrap:wrap; }
+.selection-tools .primary { background:var(--accent); color:white; }
+.selection-tools .danger { color:#b44431; }
+.selection-label { display:flex; gap:6px; align-items:center; font-family:Consolas,"Cascadia Mono",monospace; color:var(--ink); padding:0 5px; font-size:12px; }
+.flow { position:relative; }
+.device-node.port-card { background:var(--surface); border:1px solid var(--line); border-radius:5px; box-shadow:0 6px 12px #1c1c1515; padding:11px 10px 8px; }
+.device-node.port-card.selected { border-color:var(--accent); outline:2px solid var(--accent); }
+.device-title strong { color:var(--ink); font-family:Consolas,"Cascadia Mono",monospace; font-size:15px; letter-spacing:-.035em; }
+.device-title small,.port-card-count { color:var(--subtle); }
+.equipment-front { box-shadow:none; border-radius:2px; background:#303a3e; border-color:#1b2225; }
+.equipment-front.router { background:#394447; }
+.equipment-front.firewall { background:#c5bdb1; color:#252b2d; border-color:#8f877e; }
+.equipment-spec { color:inherit; font:9px Consolas,monospace; white-space:nowrap; }
+.device-node .ports { background:#303a3e; border-radius:2px; }
+.port-slot .port-number { width:100%; min-width:0; padding:1px 0; border:1px solid #6e7c7d; border-radius:2px; background:#1b2326; color:#e0e6e2; font:10px Consolas,monospace; line-height:13px; }
+.port-slot .port-number.disabled { color:#8d999a; border-style:dashed; }
+.port-slot .port-number:hover { border-color:#ecb396; background:#574238; }
+.react-flow__controls,.react-flow__minimap { background:var(--surface)!important; border-color:var(--line)!important; border-radius:5px!important; }
+.react-flow__controls-button { background:var(--surface)!important; color:var(--ink)!important; fill:var(--ink)!important; border-color:var(--line)!important; }
+.react-flow__edge-textbg { fill:var(--surface); }.react-flow__edge-text { fill:var(--ink); }
+.mobile-workspace-nav button { background:transparent; color:var(--ink); }
+.mobile-workspace-nav.workflow-nav .rail-active { background:var(--accent-soft); color:var(--accent); }
+.theme-toggle { flex-shrink:0; min-height:42px; min-width:42px; padding:8px; }
+:root[data-theme="dark"] :is(.settings-card,.editor-fold,.compatibility-summary,.stage-check-summary,.library-confirm,.canvas-empty,.preparation-modes label,.table-wrap,.settings-grid,.command-result,.project-management-form,.bulk-port-editor,.preparation-summary) { background:var(--panel); border-color:var(--line); color:var(--ink); }
+:root[data-theme="dark"] :is(.studio-dialog,.stage-dock,.catalog) :is(h3,strong,small,p,summary,th,td) { color:var(--ink); }
+:root[data-theme="dark"] :is(.studio-dialog,.stage-dock,.catalog) :is(button:not(.primary):not(.danger),details,section,fieldset) { border-color:var(--line); }
+:root[data-theme="dark"] .studio-dialog button:not(.primary):not(.danger) { background:var(--surface); color:var(--ink); }
+:root[data-theme="dark"] .danger { background:#452a28; color:#ffb6a5; border-color:#79514b; }
+@media (max-width:700px) { .topbar .brand strong { font-size:16px!important; } .theme-toggle { min-width:38px; padding:7px; }.drawing-toolbar { padding:5px 8px; }.drawing-toolbar button { min-height:40px; padding:7px; }.drawing-toolbar .drawing-audit { font-size:11px; }.selection-tools { bottom:12px; max-width:calc(100% - 24px); width:max-content; left:50%; }.selection-tools button { min-height:40px; }.studio-dialog { border-radius:8px; } }
+.device-save-bar { position:sticky; bottom:0; z-index:2; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 0 2px; margin-top:12px; background:var(--surface); border-top:1px solid var(--line); }
+.device-save-bar span { flex:1; color:var(--subtle); font-size:12px; }
+.workspace.workspace-popup .canvas .react-flow { background:var(--paper)!important; }
+:root[data-theme="dark"] .studio-dialog .inspector-content section, :root[data-theme="dark"] .studio-dialog .settings-card, :root[data-theme="dark"] .studio-dialog .quick-preset, :root[data-theme="dark"] .studio-dialog .device-editor details { background:var(--panel)!important; border-color:var(--line)!important; color:var(--ink); }
+:root[data-theme="dark"] .studio-dialog :is(.settings-card,.inspector-content section) :is(label,p,h3,strong,small) { color:var(--ink); }
+.drawing-toolbar button[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.port-slot .port-number.wired { border-color:#d6a88b; box-shadow:inset 0 -2px #d6a88b; }
+.detail-overview .port-number { color:transparent!important; }
+.detail-overview .device-title small { opacity:.75; }
+.detail-full .port-number { border-width:1.5px; }
+
+.command-search { flex-direction:row; }
+.command-search svg { flex-shrink:0; color:var(--subtle); }
+.command-search input { flex:1; }

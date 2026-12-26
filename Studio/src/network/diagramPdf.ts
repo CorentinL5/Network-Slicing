@@ -1,8 +1,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import type { Diagram } from "./diagrams.ts";
 
-const ink = rgb(0.09, 0.18, 0.29);
-const blue = rgb(0.13, 0.36, 0.66);
+const ink = rgb(0.14, 0.17, 0.18);
+const blue = rgb(0.66, 0.27, 0.16);
 const muted = rgb(0.33, 0.43, 0.55);
 const border = rgb(0.78, 0.83, 0.89);
 

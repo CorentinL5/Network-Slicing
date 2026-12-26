@@ -35,7 +35,7 @@ import {
   Search,
   ShieldCheck,
   HardDrive,
-  Menu,
+  Menu, Moon, Sun, Copy, Trash2, AlignStartHorizontal, AlignStartVertical, Settings2, MousePointer2,
 } from "lucide-react";
 import {
   prepareDeployment,
@@ -43,6 +43,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import "./App.css";
 import "./components/DeviceNode.css";
+import { duplicateCanvasSelection, removeCanvasSelection, alignCanvasSelection, distributeCanvasSelection, snapCanvasPosition } from "./network/canvasOperations";
 import {
   allocateSubnets,
   type Configuration,
@@ -59,7 +60,6 @@ import {
 import { IpamInventoryPanel } from "./IpamInventory";
 import { PhysicalRackPanel } from "./components/PhysicalRackPanel";
 import { prunePhysical } from "./network/physical";
-import { resizeTopologyDevice, setDeclaredPortMedia } from "./network/portResize";
 import { MonitorPanel } from "./components/MonitorPanel";
 import { escapeCsvCell } from "./network/ipam";
 import { CloudProjects } from "./components/CloudProjects";
@@ -88,7 +88,7 @@ import {
   undoHistory,
   redoHistory,
 } from "./network/projects";
-import { DeviceEditor } from "./components/DeviceEditor";
+import { DeviceEditorDialog } from "./components/DeviceEditorDialog";
 import { ProjectLibrary } from "./components/ProjectLibrary";
 import { moveProject } from "./network/projectLibrary";
 import { Modal } from "./components/Modal";
@@ -207,7 +207,7 @@ function DeviceNode({ id, data, selected }: NodeProps<NetworkNode>) {
       <div aria-hidden="true" className={`equipment-front ${data.kind}`}>
         <span className="equipment-brand">{data.kind === "pc" ? "CLIENT" : (vendors[data.vendor]?.name.split(" ")[0] ?? data.vendor)}</span>
         <div className="equipment-vents" />
-        <span className="equipment-status"><i /><i /></span>
+        <span className="equipment-spec">{data.ports.length} P</span>
       </div>
       {grouped && <div className="port-card-count">{data.ports.length} {t("Ports")}</div>}
       <div className="ports port-card-rows">
@@ -218,7 +218,7 @@ function DeviceNode({ id, data, selected }: NodeProps<NetworkNode>) {
               const description = `${p.name} · ${p.mode === "access" ? `VLAN ${p.vlan}` : p.mode === "trunk" ? `Trunk ${p.allowedVlans}` : p.address || t("Routé")}`;
               return (
                 <div className="port-slot" key={p.name} title={description}>
-                  <span>{number}</span>
+                  <button type="button" className={`port-number nodrag nopan ${p.enabled ? "enabled" : "disabled"} ${Array.isArray(data.occupiedPorts) && data.occupiedPorts.includes(p.name) ? "wired" : ""}`} aria-label={description} onClick={event => { event.stopPropagation(); if (typeof data.onEditPort === "function") data.onEditPort(p.name); }}>{number}</button>
                   <Handle type="source" id={p.name} position={Position.Bottom} title={description}
                     style={{ background: !p.enabled ? "#9a9fa8" : p.mode === "access" ? vlanColor(p.vlan) : p.mode === "trunk" ? "#8056b3" : "#229568" }} />
                 </div>
@@ -272,6 +272,8 @@ function App() {
     [storageError, setStorageError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const [mobile, setMobile] = useState(() => matchMedia("(max-width: 700px)").matches);
+  const [theme, setTheme] = useState<"light" | "dark">(() => { try { return localStorage.getItem("network-studio-theme") === "dark" ? "dark" : "light"; } catch { return "light"; } });
+  useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("network-studio-theme", theme); } catch { /* optional preference */ } }, [theme]);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
@@ -430,6 +432,7 @@ function App() {
           <button className="secondary search-action-button" aria-label={language === "fr" ? "Rechercher une action" : "Find an action"} onClick={() => setSearchOpen(true)}>
             <Search size={19}/>{!mobile && <><span>{language === "fr" ? "Recherche" : "Search"}</span><kbd>Ctrl K</kbd></>}
           </button>
+          <button className="secondary theme-toggle" aria-label={language === "fr" ? "Changer le thème" : "Toggle theme"} title={language === "fr" ? "Changer le thème" : "Toggle theme"} onClick={() => setTheme(theme === "light" ? "dark" : "light")}>{theme === "light" ? <Moon size={18}/> : <Sun size={18}/>}</button>
           <button className="secondary project-menu-button" aria-label={t("Menu du projet")} onClick={() => setProjectMenuOpen(true)}>
             <Menu size={21} />{!mobile && <span>{t("Projet")}</span>}
           </button>
@@ -589,6 +592,12 @@ function Workspace({
       createHistory(snapshotTopology(project.topology)),
     ),
     historyRef = useRef(history);
+  const [multiSelect, setMultiSelect] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [initialPort, setInitialPort] = useState<string>();
+  const [clipboard, setClipboard] = useState<string[]>([]);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null),
     [vendorFilter, setVendorFilter] = useState("cisco"),
     [search, setSearch] = useState(""),
@@ -648,6 +657,7 @@ function Workspace({
     return () => window.clearTimeout(fit);
   }, [mobile, dockedCatalog, dockedStage]);
   const selected = topology.nodes.find((n) => n.id === selectedId);
+  const selectedIds = selection.filter(id => topology.nodes.some(node => node.id === id));
   const { nodes, edges } = topology;
   const sites = sitesOf(topology);
   const visibleSite = sites.some((site) => site.id === siteFilter)
@@ -679,6 +689,7 @@ function Workspace({
     render(updated.present);
     onSave(updated.present);
     setSelectedId(null);
+    setSelection([]);
     setPanel(null);
     setPlan(updated.present.plan ?? []);
     setSimulation(null);
@@ -745,14 +756,15 @@ function Workspace({
       crypto.randomUUID(),
       kind,
       `${kinds[kind].prefix}${index}`,
-      pos.x + (position ? 0 : index * 15),
-      pos.y + (position ? 0 : index * 15),
+      snapCanvasPosition({ x: pos.x + (position ? 0 : index * 15), y: pos.y + (position ? 0 : index * 15) }).x,
+      snapCanvasPosition({ x: pos.x + (position ? 0 : index * 15), y: pos.y + (position ? 0 : index * 15) }).y,
       vendor,
       profile,
     );
     node.data.siteId = visibleSite !== "all" ? visibleSite : sites[0].id;
     save({ ...current, nodes: [...current.nodes, node] });
     setSelectedId(node.id);
+    setSelection([node.id]);
     setPanel("device");
     setError("");
   }
@@ -816,9 +828,6 @@ function Workspace({
       }),
     });
   }
-  function updateDevice(patch: Partial<Device>) {
-    if (selectedId) updateDeviceById(selectedId, patch);
-  }
   function updateDeviceById(id: string, patch: Partial<Device>) {
     const current = ref.current;
     save({
@@ -827,25 +836,6 @@ function Workspace({
         node.id === id ? { ...node, data: { ...node.data, ...patch } } : node,
       ),
     });
-  }
-  function removeDevice() {
-    const current = ref.current;
-    save({
-      ...current,
-      nodes: current.nodes.filter((n) => n.id !== selectedId),
-      edges: current.edges.filter(
-        (e) => e.source !== selectedId && e.target !== selectedId,
-      ),
-      ...(current.siteLinks
-        ? {
-            siteLinks: current.siteLinks.filter(
-              (l) => l.source !== selectedId && l.target !== selectedId,
-            ),
-          }
-        : {}),
-    });
-    setSelectedId(null);
-    setPanel(null);
   }
   function open(which: typeof dialog) {
     dossierRequest.current++;
@@ -943,6 +933,20 @@ function Workspace({
     save({ ...ref.current, plan });
     setDialog(null);
   }
+  function selectDevice(id: string, port?: string) {
+    setSelectedId(id); setSelection([id]); setInitialPort(port); setStageOpen(null); setWorkspacePanel(null); showPanel("device");
+  }
+  function duplicateSelected(ids: string[]) {
+    const result = duplicateCanvasSelection(ref.current, ids);
+    if (!result.nodeIds.length) return;
+    save(result.topology); setSelection(result.nodeIds); setSelectedId(result.nodeIds[0]);
+    setError(language === "fr" ? "Copie créée. Vérifiez les adresses IP et les paramètres dupliqués avant de préparer les scripts." : "Copy created. Check duplicate IP addresses and settings before preparing scripts.");
+  }
+  function focusDevice(id: string) {
+    const node = ref.current.nodes.find(item => item.id === id); if (!node) return;
+    setSiteFilter(siteFor(ref.current, node.data).id); closeSearch(); selectDevice(id);
+    setTimeout(() => void instance.current?.fitView({ ...fitOptions, nodes: [{ id }] }), 150);
+  }
   const issues = diagnose(topology),
     visibleVendors = Object.values(vendors).filter(
       (v) => vendorFilter === "all" || v.id === vendorFilter,
@@ -959,7 +963,10 @@ function Workspace({
   const displayedNodes = nodes.map((node) => ({
     ...node,
     hidden: !visible(node.id),
+    selected: selectedIds.includes(node.id),
     data: {
+      onEditPort: (port: string) => selectDevice(node.id, port),
+      occupiedPorts: edges.flatMap(edge => [...(edge.source === node.id ? [edge.sourceHandle] : []), ...(edge.target === node.id ? [edge.targetHandle] : [])]),
       ...node.data,
       ...(sites.length > 1
         ? { siteLabel: siteFor(topology, node.data).name }
@@ -1256,8 +1263,23 @@ function Workspace({
               <div className="mobile-history">{historyButtons}</div>
             </div>
           )}
+          <div className="drawing-toolbar" aria-label={language === "fr" ? "Outils du plan" : "Canvas tools"}>
+            <button onClick={() => openTool("catalog")}><Plus size={17}/><span>{language === "fr" ? "Équipement" : "Device"}</span></button>
+            <button onClick={() => openTool("connect")} disabled={nodes.length < 2}><Cable size={17}/><span>{language === "fr" ? "Relier" : "Connect"}</span></button>
+            <button aria-pressed={multiSelect} title={language === "fr" ? "Sélection multiple" : "Multi-select"} aria-label={language === "fr" ? "Sélection multiple" : "Multi-select"} onClick={() => setMultiSelect(value => !value)}><MousePointer2 size={16}/></button>
+            <button onClick={() => openTool("security")} className="drawing-audit"><ShieldCheck size={16}/><span>{auditCount} {language === "fr" ? "alertes" : "alerts"}</span></button>
+          </div>
           <div
-            className="flow"
+            className={`flow detail-${zoom < 0.55 ? "overview" : zoom > 1.15 ? "full" : "normal"}`}
+            tabIndex={0}
+            onKeyDown={event => {
+              if ((event.target as HTMLElement).closest("input,textarea,select,button")) return;
+              if (event.key === "Escape") { setSelection([]); setSelectedId(null); }
+              if (event.key === "Enter" && selectedIds.length === 1) selectDevice(selectedIds[0]);
+              if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c" && selectedIds.length) { event.preventDefault(); setClipboard(selectedIds); }
+              if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v" && clipboard.length) { event.preventDefault(); duplicateSelected(clipboard); }
+              if (event.key === "Delete" && selectedIds.length) { event.preventDefault(); setConfirmRemove(true); }
+            }}
             onDragOver={(e) => {
               e.preventDefault();
               e.dataTransfer.dropEffect = "copy";
@@ -1273,12 +1295,17 @@ function Workspace({
               onConnect={connect}
               isValidConnection={validConnection}
               connectionMode={ConnectionMode.Loose}
-              onNodeClick={(_, node) => {
+              onNodeClick={(event, node) => {
+                setInitialPort(undefined);
                 setSelectedId(node.id);
-                if (mobile) setStageOpen(null);
-                showPanel("device");
+                setSelection(current => multiSelect || event.shiftKey || event.ctrlKey || event.metaKey ? current.includes(node.id) ? current.filter(id => id !== node.id) : [...current, node.id] : [node.id]);
               }}
-              onPaneClick={() => setSelectedId(null)}
+              onNodeDoubleClick={(_, node) => selectDevice(node.id)}
+              onNodeContextMenu={(event, node) => { event.preventDefault(); setSelectedId(node.id); setSelection([node.id]); }}
+              onMoveEnd={(_, viewport) => setZoom(viewport.zoom)}
+              onPaneClick={() => { setSelectedId(null); setSelection([]); }}
+              snapToGrid snapGrid={[20, 20]}
+              deleteKeyCode={null}
               onInit={(flow) => {
                 instance.current = flow;
               }}
@@ -1288,10 +1315,19 @@ function Workspace({
               minZoom={0.1}
               maxZoom={2}
             >
-              <Background color="#d2dbe5" gap={22} />
+              <Background color="var(--grid-dot)" gap={24} size={1.4} />
               <Controls fitViewOptions={fitOptions} />
               <MiniMap pannable zoomable nodeColor="#6b8eb2" />
             </ReactFlow>
+            {selectedIds.length > 0 && <div className="selection-tools" role="toolbar" aria-label={language === "fr" ? "Sélection" : "Selection"}>
+              <span className="selection-label"><MousePointer2 size={15}/>{selectedIds.length === 1 ? nodes.find(node => node.id === selectedIds[0])?.data.hostname : `${selectedIds.length} ${language === "fr" ? "équipements" : "devices"}`}</span>
+              {selectedIds.length === 1 && <button className="primary" onClick={() => selectDevice(selectedIds[0])}><Settings2 size={16}/>{language === "fr" ? "Configurer" : "Configure"}</button>}
+              <button title={language === "fr" ? "Dupliquer" : "Duplicate"} aria-label={language === "fr" ? "Dupliquer" : "Duplicate"} onClick={() => duplicateSelected(selectedIds)}><Copy size={17}/></button>
+              {selectedIds.length > 1 && <><button title="Align left" aria-label={language === "fr" ? "Aligner à gauche" : "Align left"} onClick={() => save(alignCanvasSelection(ref.current, selectedIds, "left"))}><AlignStartVertical size={17}/></button><button title="Align top" aria-label={language === "fr" ? "Aligner en haut" : "Align top"} onClick={() => save(alignCanvasSelection(ref.current, selectedIds, "top"))}><AlignStartHorizontal size={17}/></button></>}
+              {selectedIds.length > 2 && <><button onClick={() => save(distributeCanvasSelection(ref.current, selectedIds, "horizontal"))}>{language === "fr" ? "Espacer H" : "Space H"}</button><button onClick={() => save(distributeCanvasSelection(ref.current, selectedIds, "vertical"))}>{language === "fr" ? "Espacer V" : "Space V"}</button></>}
+              <button className="danger" title={language === "fr" ? "Supprimer" : "Delete"} aria-label={language === "fr" ? "Supprimer la sélection" : "Delete selection"} onClick={() => setConfirmRemove(true)}><Trash2 size={17}/></button>
+              <button aria-label={language === "fr" ? "Désélectionner" : "Clear selection"} onClick={() => { setSelection([]); setSelectedId(null); }}><X size={16}/></button>
+            </div>}
             {!nodes.length && (
               <div className="canvas-empty">
                 <Network size={30} />
@@ -1319,46 +1355,17 @@ function Workspace({
           <StageActions stage={stageOpen} availability={availability} run={openTool} summary={verifySummary}/>
         </Modal>
       )}
-      {searchOpen && <CommandPalette availability={availability} run={openTool} close={closeSearch}/>}
+      {searchOpen && <CommandPalette availability={availability} run={openTool} close={closeSearch} devices={nodes.map(node => ({ id: node.id, name: node.data.hostname, description: `${node.data.model ?? node.data.vendor} · ${siteFor(topology, node.data).name}`, keywords: [node.data.vendor, node.data.management?.address, ...node.data.ports.map(port => port.address)].join(" ") }))} openDevice={focusDevice}/>}
       {workspacePanel === "connect" && (
         <Modal title={t("Relier deux équipements")} close={() => setWorkspacePanel(null)}>
-          <ConnectionPicker nodes={nodes.filter(node => visible(node.id))} edges={edges} onConnect={(connection) => {
+          <ConnectionPicker initialSource={selectedIds.length === 1 ? selectedIds[0] : undefined} nodes={nodes.filter(node => visible(node.id))} edges={edges} onConnect={(connection) => {
             connect(connection);
             setWorkspacePanel(null);
           }} />
         </Modal>
       )}
-      {panel === "device" && selected && (
-        <Modal
-          title={`Configurer ${selected.data.hostname}`}
-          close={() => setPanel(null)}
-          wide
-        >
-          <DeviceEditor
-            key={selected.id}
-            device={selected.data}
-            sites={sites}
-            siteId={siteFor(topology, selected.data).id}
-            plan={topology.plan ?? []}
-            connectedPorts={topology.edges.flatMap(edge => [
-              ...(edge.source === selected.id && edge.sourceHandle ? [edge.sourceHandle] : []),
-              ...(edge.target === selected.id && edge.targetHandle ? [edge.targetHandle] : []),
-            ])}
-            occupied={nodes.flatMap((node) => [
-              node.data.management?.address ?? "",
-              ...node.data.ports.flatMap((port) => [
-                port.address,
-                ...(port.subinterfaces ?? []).map((sub) => sub.address),
-              ]),
-            ])}
-            change={updateDevice}
-            onResize={(count, uplinks, type) => save(resizeTopologyDevice(ref.current, selected.id, count, uplinks, type))}
-            mediaProfiles={(topology.physical?.ports ?? []).filter(profile => profile.nodeId === selected.id)}
-            onMedia={(port, media) => save(setDeclaredPortMedia(ref.current, selected.id, port, media))}
-            onRemove={removeDevice}
-          />
-        </Modal>
-      )}
+      {confirmRemove && <Modal title={language === "fr" ? "Supprimer les équipements" : "Delete devices"} close={() => setConfirmRemove(false)}><div className="project-management-form"><p>{selectedIds.length} {language === "fr" ? "équipements sélectionnés. Les liaisons associées seront supprimées. Cette opération peut être annulée." : "selected devices. Their links will be removed. This operation can be undone."}</p><button className="danger" onClick={() => { save(removeCanvasSelection(ref.current, selectedIds)); setSelection([]); setSelectedId(null); setConfirmRemove(false); }}>{language === "fr" ? "Confirmer" : "Confirm"}</button></div></Modal>}
+      {panel === "device" && selected && <DeviceEditorDialog key={`${selected.id}-${initialPort ?? ""}`} topology={topology} id={selected.id} initialPort={initialPort} close={() => setPanel(null)} save={save}/>}
       {panel === "sites" && (
         <Modal title={t("Gestion multisite")} close={() => setPanel(null)} wide>
           <SiteManager topology={topology} change={save} />

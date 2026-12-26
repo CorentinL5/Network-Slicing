@@ -19,6 +19,21 @@
   margin-bottom: 8px;
   border-bottom: 1px solid #d5e0eb;
 }
+.device-editor .editor-quick-nav {
+  display: grid;
+  gap: 5px;
+  max-width: 260px;
+  margin: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.device-editor :is(button, input, select, summary, [tabindex="-1"]):focus-visible {
+  outline: 2px solid #337dc8;
+  outline-offset: 3px;
+}
+.device-editor [data-technology], .device-editor [data-port-picker] {
+  scroll-margin-block: 16px;
+}
 .device-editor .editor-actions button, .device-editor .editor-sections button {
   display: inline-flex;
   align-items: center;

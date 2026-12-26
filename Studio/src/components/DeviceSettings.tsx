@@ -132,6 +132,7 @@ function AddressFields({
   );
 }
 export type DeviceSection = "general" | "interfaces" | "services" | "advanced" | "all";
+export type DeviceTechnology = "ospf" | "nat" | "dhcp" | "acl" | "vlan" | "wifi" | "stp" | "etherchannel" | "ntp" | "snmp" | "bgp" | "vrrp";
 
 export function DeviceSettings({
   device,
@@ -139,15 +140,18 @@ export function DeviceSettings({
   occupied,
   change,
   section = "all",
+  initialPort,
 }: {
   device: Device;
   plan: PlannedSubnet[];
   occupied: string[];
   change: (patch: Partial<Device>) => void;
   section?: DeviceSection;
+  initialPort?: string;
 }) {
   const { t } = useLanguage();
-  const [portIndex, setPortIndex] = useState(0);
+  const [portName, setPortName] = useState(() => initialPort ?? device.ports[0]?.name ?? "");
+  const portIndex = Math.max(0, device.ports.findIndex(item => item.name === portName));
   const [assignmentError, setAssignmentError] = useState("");
   const port = device.ports[portIndex];
   const l2 = device.vendor !== "generic-unmanaged" && (device.kind === "switch" || device.kind === "ap"),
@@ -210,7 +214,7 @@ export function DeviceSettings({
       </>}
       {(section === "interfaces" || section === "all") && <>
       {l2 && (
-        <section>
+        <section data-technology="vlan">
           <h3>{t("VLAN")}</h3>
           <p className="field-help">{t("Séparez les utilisateurs, invités et services en réseaux distincts. Attribuez ensuite les VLAN aux ports.")}</p>
           {vlans.map((v, i) => (
@@ -259,7 +263,7 @@ export function DeviceSettings({
         </section>
       )}
       {device.kind === "ap" && (
-        <section>
+        <section data-technology="wifi">
           <h3>{t("Réseaux Wi-Fi")}</h3>
           <p className="field-help">{t("Un SSID est le nom du Wi-Fi. Choisissez un VLAN, une authentification, et isolez les invités.")}</p>
           <Check
@@ -400,11 +404,12 @@ export function DeviceSettings({
           <h3>{t("Interfaces")}</h3>
           <p className="field-help">{t("Chaque port relie un équipement. Configurez son adresse ou son VLAN selon son rôle.")}</p>
           <label>{t("Port")}<select
-              value={portIndex}
-              onChange={(e) => setPortIndex(Number(e.target.value))}
+              data-port-picker
+              value={device.ports[portIndex]?.name ?? ""}
+              onChange={(e) => setPortName(e.target.value)}
             >
-              {device.ports.map((p, i) => (
-                <option key={p.name} value={i}>
+              {device.ports.map((p) => (
+                <option key={p.name} value={p.name}>
                   {p.name}
                 </option>
               ))}
@@ -833,7 +838,7 @@ export function DeviceSettings({
             )}
           </details>
           {routedServices && (
-            <details>
+            <details data-technology="ospf">
               <summary>{t("OSPF")}</summary>
               <p className="field-help">{t("Les routeurs apprennent automatiquement les réseaux. Activez OSPF et choisissez ensuite les interfaces participantes.")}</p>
               <Check
@@ -871,7 +876,7 @@ export function DeviceSettings({
           )}
           {router && (
             <>
-              <details>
+              <details data-technology="acl">
                 <summary>ACL ({acls.length})</summary>
                 <p className="field-help">{t("Une ACL autorise ou refuse les paquets en fonction des règles, dans l’ordre défini.")}</p>
                 {acls.map((acl, i) => (
@@ -991,7 +996,7 @@ export function DeviceSettings({
                   }
                 />
               </details>
-              <details>
+              <details data-technology="nat">
                 <summary>{t("NAT overload")}</summary>
                 <p className="field-help">{t("Permet à plusieurs adresses privées de partager l’adresse IP de sortie. Définissez les rôles inside et outside des ports.")}</p>
                 <Check
@@ -1055,7 +1060,7 @@ export function DeviceSettings({
       {(section === "advanced" || section === "all") && cisco && l2 && (
         <section>
           <h3>{t("Commutation avancée")}</h3>
-          <label>{t("Spanning Tree")}<select
+          <label data-technology="stp">{t("Spanning Tree")}<select
               value={device.stp ?? ""}
               onChange={(e) =>
                 change({ stp: (e.target.value || undefined) as Device["stp"] })
@@ -1066,7 +1071,7 @@ export function DeviceSettings({
               <option value="pvst">{t("PVST+")}</option>
             </select>
           </label>
-          <details>
+          <details data-technology="etherchannel">
             <summary>EtherChannel ({bundles.length})</summary>
             {bundles.map((bundle, i) => (
               <div className="settings-card" key={i}>

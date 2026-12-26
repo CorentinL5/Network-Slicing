@@ -3,13 +3,14 @@ import type { Connection, Edge } from "@xyflow/react";
 import type { NetworkNode } from "../network/projects";
 import { useLanguage } from "../i18n/Language";
 
-export function ConnectionPicker({ nodes, edges, onConnect }: {
+export function ConnectionPicker({ nodes, edges, onConnect, initialSource }: {
+  initialSource?: string;
   nodes: NetworkNode[];
   edges: Edge[];
   onConnect: (connection: Connection) => void;
 }) {
   const { t } = useLanguage();
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(initialSource ?? "");
   const [sourceHandle, setSourceHandle] = useState("");
   const [target, setTarget] = useState("");
   const [targetHandle, setTargetHandle] = useState("");
