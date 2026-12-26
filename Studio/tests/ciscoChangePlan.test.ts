@@ -63,3 +63,39 @@ test("Routed switch IPv4 changes require a single explicit address and no VRF", 
     assert.equal(createCiscoChangePlan(device, source + extra + "\n").steps.filter(step => step.setting === "IPv4").length, 0);
   }
 });
+
+test("DHCP relay changes require one observed helper and an unchanged numbered router interface", () => {
+  const device = ciscoAdapter.createDevice("router", "R1");
+  const port = device.ports[0];
+  Object.assign(port, { enabled: true, mode: "routed", address: "10.1.0.1", prefix: 24, dhcpRelay: "10.2.0.10" });
+  const source = `hostname R1\ninterface ${port.name}\n ip address 10.1.0.1 255.255.255.0\n ip helper-address 10.2.0.9\n no shutdown\n`;
+  const step = createCiscoChangePlan(device, source).steps.find(item => item.setting === "Relais DHCP");
+  assert.deepEqual(step?.apply, [`interface ${port.name}`, " no ip helper-address 10.2.0.9", " ip helper-address 10.2.0.10", " exit"]);
+  assert.deepEqual(step?.rollback, [`interface ${port.name}`, " no ip helper-address 10.2.0.10", " ip helper-address 10.2.0.9", " exit"]);
+  for (const extra of [" ip helper-address 10.2.0.8", " ip helper-address vrf blue 10.2.0.9", " vrf forwarding blue"]) {
+    assert.equal(createCiscoChangePlan(device, source + extra + "\n").steps.filter(item => item.setting === "Relais DHCP").length, 0);
+  }
+  port.dhcpRelay = "224.0.0.1";
+  assert.equal(createCiscoChangePlan(device, source).steps.filter(item => item.setting === "Relais DHCP").length, 0);
+});
+
+test("OSPF area changes require an explicit interface and unchanged process and address", () => {
+  const device = ciscoAdapter.createDevice("router", "R1");
+  device.ospf = { process: 10, routerId: "1.1.1.1" };
+  const port = device.ports[0];
+  Object.assign(port, { enabled: true, mode: "routed", address: "10.1.0.1", prefix: 24, ospfArea: 2 });
+  const source = `hostname R1\nrouter ospf 10\n router-id 1.1.1.1\n!\ninterface ${port.name}\n ip address 10.1.0.1 255.255.255.0\n ip ospf 10 area 1\n no shutdown\n`;
+  const step = createCiscoChangePlan(device, source).steps.find(item => item.setting === "Aire OSPF");
+  assert.deepEqual(step?.apply, [`interface ${port.name}`, " ip ospf 10 area 2", " exit"]);
+  assert.deepEqual(step?.rollback, [`interface ${port.name}`, " ip ospf 10 area 1", " exit"]);
+  for (const unsafe of [
+    source.replace("router ospf 10", "router ospf 20"),
+    source.replace(" ip ospf 10 area 1\n", ""),
+    source + " ip ospf 10 area 3\n",
+    source + " vrf forwarding blue\n",
+    source.replace("area 1", "area 0.0.0.1"),
+    source.replace("10.1.0.1 255", "10.1.0.2 255"),
+  ]) {
+    assert.equal(createCiscoChangePlan(device, unsafe).steps.filter(item => item.setting === "Aire OSPF").length, 0);
+  }
+});

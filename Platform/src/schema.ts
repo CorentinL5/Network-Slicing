@@ -310,6 +310,8 @@ const name: Schema = {
   pattern: "\\S",
 };
 const dossier = object({
+  dueDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", maxLength: 10 },
+  stage: { type: "string", enum: ["planned", "design", "review", "intervention", "completed"] },
   client: { type: "string", maxLength: 120, pattern: "^[^\\u0000-\\u001f\\u007f]*$" },
   reference: { type: "string", maxLength: 80, pattern: "^[^\\u0000-\\u001f\\u007f]*$" },
   technician: { type: "string", maxLength: 120, pattern: "^[^\\u0000-\\u001f\\u007f]*$" },

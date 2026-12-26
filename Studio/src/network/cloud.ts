@@ -21,6 +21,7 @@ export type CloudSummary = {
   updatedAt: string;
   role?: "owner" | "editor" | "viewer";
 };
+export type CloudReviewRequest = { revision: number; reference: string; requester: string; createdAt: string };
 export type CloudApproval = { revision: number; decision: "approved" | "rejected"; reference: string; createdAt: string };
 export type CloudMember = { subject: string; role: "editor" | "viewer" };
 export type CloudProject = CloudSummary & { topology: Topology; dossier?: DossierDetails };
@@ -193,6 +194,10 @@ function readApproval(value: unknown): CloudApproval {
   if (!isRecord(value) || !validRevision(value.revision) || (value.decision !== "approved" && value.decision !== "rejected") || typeof value.reference !== "string" || !value.reference.trim() || value.reference.length > 240 || !validDate(value.createdAt)) throw new Error("Invalid revision approval");
   return { revision: value.revision, decision: value.decision, reference: value.reference, createdAt: value.createdAt };
 }
+function readReviewRequest(value: unknown): CloudReviewRequest {
+  if (!isRecord(value) || !validRevision(value.revision) || typeof value.reference !== "string" || !value.reference.trim() || value.reference.length > 240 || !validSubject(value.requester) || !validDate(value.createdAt)) throw new Error("Invalid review request");
+  return { revision: value.revision, reference: value.reference, requester: value.requester, createdAt: value.createdAt };
+}
 function validSubject(value: unknown): value is string {
   return typeof value === "string" && value.length >= 1 && value.length <= 255 && [...value].every(character => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127);
 }
@@ -322,8 +327,16 @@ export function createCloudClient(
       return value.map(item => {
         const approval = item.approval === undefined ? undefined : readApproval(item.approval);
         if (approval && approval.revision !== item.revision) throw new Error("Approval revision mismatch");
-        return { revision: Number(item.revision), name: String(item.name), createdAt: String(item.createdAt), ...(approval ? { approval } : {}) };
+        const reviewRequest = item.reviewRequest === undefined ? undefined : readReviewRequest(item.reviewRequest);
+        if (reviewRequest && reviewRequest.revision !== item.revision) throw new Error("Review request revision mismatch");
+        return { revision: Number(item.revision), name: String(item.name), createdAt: String(item.createdAt), ...(approval ? { approval } : {}), ...(reviewRequest ? { reviewRequest } : {}) };
       });
+    },
+    async requestReview(id: string, revision: number, reference: string) {
+      if (!validRevision(revision) || !reference.trim() || reference.length > 240) throw new Error("Invalid review request");
+      const result = readReviewRequest(await request(`${pathId(id)}/review-request`, "POST", { revision, reference: reference.trim() }));
+      if (result.revision !== revision) throw new Error("Review request revision mismatch");
+      return result;
     },
     async approve(id: string, revision: number, decision: CloudApproval["decision"], reference: string) {
       if (!validRevision(revision) || !["approved", "rejected"].includes(decision) || !reference.trim() || reference.length > 240) throw new Error("Invalid approval");

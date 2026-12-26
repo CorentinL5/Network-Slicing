@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.16)
+# Network Studio v7 (0.7.17)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -106,6 +106,16 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Exercices VLAN/connectivité, DHCP et filtrage DMZ avec projets distincts, objectifs, contrôles logiques automatiques et corrections.
 - Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
 - Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
+
+### V0.7.17 — Préparation des interventions et lisibilité
+
+- Thème sombre : encadrés d'aide, étapes de l'assistant, résultats, tableaux et formulaires utilisent une palette sémantique cohérente. Les couleurs de statut sont testées pour le contraste du texte.
+- Recette : scénario temporaire de 1 à 8 liaisons en panne, résultat de base et résultat du scénario, matrice CSV avec chaque panne isolée et combinée. Les délais de convergence, sessions en cours et tunnels redondants à sélecteurs identiques restent hors modèle.
+- Cisco : remplacement réversible d'un relais DHCP unique observé et changement de zone OSPF sur interface routée explicitement configurée. Les cas ambigus restent à traiter manuellement.
+- Dossiers clients : échéance, état de suivi, recherche et regroupement, export CSV, PDF et ZIP. Le suivi déclaré ne vaut pas décision de revue.
+- Cloud : soumission d'une révision par un propriétaire ou éditeur, décision du propriétaire, historique et export de la demande et décision. La migration 007 est requise.
+- Les comptes rendus d'essais v2 lient la révision aux scripts et candidats générés par empreinte SHA-256. Les anciens rapports nécessitent une nouvelle confirmation. La matrice de qualification est intégrée au ZIP.
+- Préproduction : contrôles d'échec du fournisseur de facturation et procédure de récupération de comptes. Les essais matériels, audits indépendants et paiements réels restent à réaliser dans un environnement autorisé.
 
 ### V0.7.16 — Qualification et revues professionnelles
 

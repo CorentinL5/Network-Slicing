@@ -106,6 +106,42 @@ export function createCiscoChangePlan(device: Device, source: string) {
         caution = "Le changement d’adresse peut couper la gestion et le routage. Vérifier les routes, les voisins et l’accès console avant application.";
       }
     }
+    // Replace one explicitly observed helper on a numbered router interface.
+    // Multiple helpers, VRFs and unsupported helper syntax remain manual.
+    if (device.kind === "router" && isKnownInterface && interfaceName.test(resource) &&
+        setting === "Relais DHCP" && matches.has(`${resource}|IPv4`)) {
+      const port = device.ports.find(item => item.name === resource)!;
+      function unicast(value: string) {
+        try {
+          if (value.split(".").length !== 4 || value.split(".").some(part => String(Number(part)) !== part)) return false;
+          ipv4ToNumber(value);
+          const first = Number(value.split(".")[0]);
+          return first > 0 && first < 224 && first !== 127;
+        } catch { return false; }
+      }
+      if (port.mode === "routed" && port.address && !port.vrf && !port.subinterfaces?.length &&
+          unicast(observed) && unicast(desired)) {
+        apply = [`interface ${resource}`, ` no ip helper-address ${observed}`, ` ip helper-address ${desired}`, " exit"];
+        rollback = [`interface ${resource}`, ` no ip helper-address ${desired}`, ` ip helper-address ${observed}`, " exit"];
+        caution = "Le relais DHCP sera interrompu pendant le changement. Vérifier la route vers le serveur, les ACL et le bail d’un client avant de poursuivre.";
+      }
+    }
+    // Change only the area of an explicitly configured OSPF interface.
+    // A process change or network-statement-only configuration stays manual.
+    if (device.kind === "router" && isKnownInterface && interfaceName.test(resource) &&
+        setting === "Aire OSPF" && matches.has("global|Processus OSPF") && matches.has(`${resource}|IPv4`)) {
+      const port = device.ports.find(item => item.name === resource)!;
+      const old = /^(\d+) (\d+)$/.exec(observed);
+      const next = /^(\d+) (\d+)$/.exec(desired);
+      if (port.mode === "routed" && port.address && !port.vrf && !port.subinterfaces?.length &&
+          device.ospf && Number.isInteger(device.ospf.process) && device.ospf.process >= 1 && device.ospf.process <= 65535 &&
+          old && next && old[1] === String(device.ospf.process) && next[1] === old[1] &&
+          [old[2], next[2]].every(area => String(Number(area)) === area && Number(area) <= 4294967295)) {
+        apply = [`interface ${resource}`, ` ip ospf ${desired.replace(" ", " area ")}`, " exit"];
+        rollback = [`interface ${resource}`, ` ip ospf ${observed.replace(" ", " area ")}`, " exit"];
+        caution = "Le changement d’aire peut couper les voisinages et modifier les routes. Vérifier l’aire du voisin, la continuité avec l’aire 0 et l’accès console.";
+      }
+    }
     if (!apply || !rollback) continue;
     steps.push({ resource, setting, apply, rollback, caution });
   }

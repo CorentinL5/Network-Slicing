@@ -66,6 +66,16 @@ Comparer la durée et les erreurs sur un même scénario (switch VLAN/trunk, rou
 5. Tester Paddle Sandbox sur des comptes de test (achat, renouvellement, annulation et panne fournisseur), sélectionner le prix selon retours de techniciens et définir les droits gratuits/pro. Facturation réelle après validation.
 6. Mesurer les parcours de 30 secondes sur un switch et les installations multisites. Améliorer navigation clavier, mobile, recherche, sobriété des formulaires et chargement des gros projets.
 
+## V0.7.18 — Bêta professionnelle prête à être qualifiée
+
+1. Construire un laboratoire autorisé et tenir une matrice de compatibilité par modèle et firmware. Tester Cisco IOS XE, FortiOS, RouterOS, Aruba et OmniSwitch avec configuration de référence, résultat, commandes de contrôle et retour arrière.
+2. Modéliser des tunnels IPsec redondants à sélecteurs identiques avec règles explicites de priorité, routage indépendant du transport, politiques de tunnel et tests de basculement. Ajouter le contrôle NAT/PAT aller-retour et les temporisations du laboratoire.
+3. Étendre les plans de changement ciblés aux pools DHCP, OSPF réseau/processus, NAT et politiques FortiGate, avec parseurs indépendants et préconditions observées. Générer des dossiers par intervention avec preuves et validation de chaque étape.
+4. Ajouter un agenda des interventions, échéances et suivi clients, revue des différences avant décision, export des historiques et récupération des dossiers cloud. Tester les droits, la concurrence et les quotas.
+5. Déployer une préproduction VPS autorisée, configurer DNS/HTTPS, sauvegardes hors site et récupération de comptes. Faire un audit indépendant isolé et corriger les résultats avant ouverture publique.
+6. Réaliser un pilote avec étudiants, techniciens et prestataires ; mesurer les tâches simples et les projets multisites, collecter les besoins et comparer les tarifs proposés. Valider Paddle Sandbox avant toute facturation réelle.
+7. Vérifier systématiquement les thèmes clair/sombre et les tailles mobiles, améliorer la recherche d'actions, les parcours sans souris et les formulaires longs. Réduire les coûts du chargement initial.
+
 ## Sécurité
 
 Pas de connexion directe aux équipements. Les scripts sont des propositions contrôlées par profil et version. Une mise à jour réelle requiert une configuration observée, une sauvegarde et un accès de récupération; aucun mot de passe n'est sauvegardé dans les modèles. Les commandes de retour arrière doivent correspondre à un état connu.

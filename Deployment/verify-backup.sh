@@ -76,7 +76,7 @@ age -d -i "$identity" "$backup/idp-db.dump.age" | docker exec -i "$container_id"
   pg_restore -U postgres -d keycloak --no-owner --no-acl --exit-on-error
 
 # Check required schemas without printing user records.
-for table in network_projects network_project_revisions network_project_members network_project_activity network_project_invitations network_project_approvals; do
+for table in network_projects network_project_revisions network_project_members network_project_activity network_project_invitations network_project_approvals network_project_review_requests; do
   found=$(docker exec "$container_id" psql -U postgres -d network_studio -At -v ON_ERROR_STOP=1 \
     -c "SELECT to_regclass('public.$table') IS NOT NULL")
   [[ "$found" == t ]] || { printf 'Missing Studio table: %s\n' "$table" >&2; exit 1; }

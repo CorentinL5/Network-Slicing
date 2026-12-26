@@ -1039,27 +1039,24 @@ export function simulatePing(topology: Topology, sourceId: string, targetId: str
   return simulateFlow(topology, sourceId, targetId, pingProbe);
 }
 
-export function simulateLinkFailure(
-  topology: Topology,
-  sourceId: string,
-  targetId: string,
-  edgeId: string,
-  probe: FlowProbe = pingProbe,
+/** Evaluate the converged topology after removing physical links together. */
+export function simulateLinkFailures(
+  topology: Topology, sourceId: string, targetId: string, edgeIds: string[], probe: FlowProbe = pingProbe,
 ) {
-  if (!topology.edges.some((edge) => edge.id === edgeId))
+  const failed = new Set(edgeIds);
+  if (!failed.size || failed.size !== edgeIds.length || failed.size > 8)
+    throw new Error("Choisissez de 1 a 8 liaisons distinctes.");
+  if ([...failed].some(id => !topology.edges.some(edge => edge.id === id)))
     throw new Error("Liaison introuvable.");
   return {
     before: simulateFlow(topology, sourceId, targetId, probe),
-    after: simulateFlow(
-      {
-        ...topology,
-        edges: topology.edges.filter((edge) => edge.id !== edgeId),
-      },
-      sourceId,
-      targetId,
-      probe,
-    ),
+    after: simulateFlow({ ...topology, edges: topology.edges.filter(edge => !failed.has(edge.id)) }, sourceId, targetId, probe),
   };
+}
+export function simulateLinkFailure(
+  topology: Topology, sourceId: string, targetId: string, edgeId: string, probe: FlowProbe = pingProbe,
+) {
+  return simulateLinkFailures(topology, sourceId, targetId, [edgeId], probe);
 }
 export function listDhcpLeases(topology: Topology) {
   return resolveEndpoints(topology)

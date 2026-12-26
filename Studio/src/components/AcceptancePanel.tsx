@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLanguage } from "../i18n/Language";
-import { checkConcurrentPat, checkServiceDependencies, createFlowTest, flowTestCsv, runFlowTests } from "../network/acceptanceTests";
+import { checkConcurrentPat, checkServiceDependencies, createFlowTest, flowTestCsv, runFlowTests, runFailureScenario, failureScenarioCsv } from "../network/acceptanceTests";
 import type { FlowTest, Topology } from "../network/projects";
 import { checkVpnDesign, checkSdwanUnderlay } from "../network/fortigateWan";
 
@@ -15,6 +15,9 @@ export function AcceptancePanel({ topology, change, download }: { topology: Topo
   const [patFirst, setPatFirst] = useState(49152);
   const [patLast, setPatLast] = useState(65535);
   const [patResults, setPatResults] = useState<ReturnType<typeof checkConcurrentPat> | null>(null);
+  const [scenarioTest, setScenarioTest] = useState("");
+  const [scenarioEdges, setScenarioEdges] = useState<string[]>([]);
+  const [scenario, setScenario] = useState<ReturnType<typeof runFailureScenario> | null>(null);
   const endpoints = topology.nodes.filter(node => !["switch", "ap"].includes(node.data.kind));
   const name = (id: string) => topology.nodes.find(node => node.id === id)?.data.hostname ?? id;
   const patch = (value: Partial<typeof draft>) => { setDraft(current => ({ ...current, ...value })); setError(""); };
@@ -40,6 +43,14 @@ export function AcceptancePanel({ topology, change, download }: { topology: Topo
     <div className="modal-actions"><button className="primary" disabled={!topology.flowTests?.length} onClick={() => setResults(runFlowTests(topology))}>{tr("Exécuter les contrôles", "Run checks")}</button><button className="secondary" disabled={!topology.flowTests?.length} onClick={() => download("RECETTE-FLUX.csv", flowTestCsv(topology))}>{tr("Exporter CSV", "Export CSV")}</button></div>
     {results && <p role="status">{results.filter(item => item.outcome === "pass").length}/{results.length} {tr("contrôles réussis", "checks passed")}</p>}
     {(topology.flowTests ?? []).map(test => { const result = results?.find(item => item.test.id === test.id); return <article className="settings-card" key={test.id}><div className="card-title"><strong>{test.name}</strong><button className="danger" onClick={() => { change({ ...topology, flowTests: topology.flowTests?.filter(item => item.id !== test.id) }); setResults(null); setPatResults(null); setPatIds(current => current.filter(id => id !== test.id)); }}>{tr("Supprimer", "Remove")}</button></div><p>{name(test.source)} → {name(test.target)} · {test.protocol.toUpperCase()}{test.protocol !== "icmp" ? `:${test.destinationPort}` : ""} · {status(test.expected)}</p>{result && <p role="status"><strong>{status(result.outcome)}</strong> · {result.result.message}</p>}</article>; })}
+    <section className="settings-card"><h3>{tr("Scénario de pannes simultanées", "Simultaneous link failures")}</h3>
+      <p className="muted">{tr("Comparez un contrôle enregistré avant et après la coupure de 1 à 8 liaisons. Le modèle évalue le réseau après convergence, sans mesurer le délai ni les sessions existantes. La topologie reste inchangée.", "Compare a saved check before and after removing 1 to 8 links. The model evaluates the converged network without measuring delay or existing sessions. The topology stays unchanged.")}</p>
+      <label>{tr("Contrôle", "Check")}<select value={scenarioTest} onChange={event => { setScenarioTest(event.target.value); setScenario(null); }}><option value="">{tr("Choisir", "Choose")}</option>{(topology.flowTests ?? []).map(test => <option key={test.id} value={test.id}>{test.name}</option>)}</select></label>
+      {topology.edges.map(edge => <label key={edge.id} className="check"><input type="checkbox" checked={scenarioEdges.includes(edge.id)} disabled={!scenarioEdges.includes(edge.id) && scenarioEdges.length >= 8} onChange={event => { setScenarioEdges(current => event.target.checked ? [...current, edge.id] : current.filter(id => id !== edge.id)); setScenario(null); }}/>{name(edge.source)} / {edge.sourceHandle} ↔ {name(edge.target)} / {edge.targetHandle}</label>)}
+      <button className="secondary" disabled={!scenarioTest || !scenarioEdges.length} onClick={() => { try { setScenario(runFailureScenario(topology, scenarioTest, scenarioEdges)); setError(""); } catch (e) { setScenario(null); setError((e as Error).message); } }}>{tr("Tester les coupures", "Test failures")}</button>
+      {scenario && <button className="secondary" onClick={() => { try { download("LINK-FAILURE-MATRIX.csv", failureScenarioCsv(topology, scenarioTest, scenarioEdges)); setError(""); } catch (e) { setError((e as Error).message); } }}>CSV</button>}
+      {scenario && <div role="status">{([["Avant", "Before", scenario.before], ["Après", "After", scenario.after]] as const).map(([fr, en, result]) => <p key={en}><strong>{tr(fr, en)} · {status(result.status)}</strong><br/>{result.message}</p>)}</div>}
+    </section>
     <section className="settings-card"><h3>{tr("NAT/PAT simultané", "Concurrent NAT/PAT")}</h3>
       <p className="muted">{tr("Sélectionnez des recettes TCP ou UDP du même scénario. Chaque flux distinct réserve un port par adresse publique, protocole et traducteur. Le modèle ne simule pas les délais, les sessions réelles ni la réutilisation des ports par le constructeur.", "Select TCP or UDP checks from the same scenario. Each distinct flow reserves a port per public address, protocol and translator. The model excludes timeouts, live sessions and vendor port reuse.")}</p>
       {(topology.flowTests ?? []).filter(test => test.protocol !== "icmp").map(test => <label key={test.id} className="check"><input type="checkbox" checked={patIds.includes(test.id)} onChange={event => { setPatIds(current => event.target.checked ? [...current, test.id] : current.filter(id => id !== test.id)); setPatResults(null); }}/>{test.name}</label>)}

@@ -173,3 +173,8 @@ Authenticated `GET /entitlements` returns the sandbox state, collaboration and m
 ### V0.7.16 revision review
 
 Apply `sql/006_revision_approvals.sql` after migration 005. The owner can POST `/projects/:id/approval` with `{revision,decision,reference}` where `decision` is `approved` or `rejected`. The reference is a non-secret review identifier. One immutable decision per current revision is stored under RLS. Concurrent updates and decisions use the owner lock. A new revision has no decision until reviewed. GET history includes optional approval; existing collaborators can read it, unauthorized subjects cannot. A review is an owner declaration, not hardware certification.
+
+
+### V0.7.17 review requests and dossier tracking
+
+Apply `sql/007_review_requests.sql` after 006. An authenticated owner or editor can POST `/projects/:id/review-request` with `{revision,reference}`. The request belongs to one current saved revision, is immutable, and is readable only by authorized collaborators. An existing approval closes requests for that revision. The history contains optional `reviewRequest` and `approval`. Client metadata accepts a calendar date `dueDate` and a declared `stage` of planned, design, review, intervention or completed. These fields are revisioned with project content.

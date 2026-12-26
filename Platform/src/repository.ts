@@ -28,7 +28,8 @@ export interface ProjectMember {
 export type ProjectSummary = Omit<StoredProject, "topology" | "dossier">;
 export type ApprovalDecision = "approved" | "rejected";
 export interface RevisionApproval { revision: number; decision: ApprovalDecision; reference: string; createdAt: string }
-export interface HistoryEntry { revision: number; name: string; createdAt: string; approval?: RevisionApproval }
+export interface ReviewRequest { revision: number; reference: string; requester: string; createdAt: string }
+export interface HistoryEntry { revision: number; name: string; createdAt: string; approval?: RevisionApproval; reviewRequest?: ReviewRequest }
 export interface ActivityEntry { id: string; action: string; revision?: number; createdAt: string }
 export interface Invitation { id: string; subject: string; role: MemberRole; expiresAt: string; status: string }
 export interface CreatedInvitation { id: string; token: string; expiresAt: string }
@@ -42,6 +43,7 @@ export interface ProjectRepository {
     expectedRevision: number,
     content: ProjectContent,
   ): Promise<StoredProject | null>;
+  requestReview?(subject: string, id: string, revision: number, reference: string): Promise<ReviewRequest | null>;
   approve?(subject: string, id: string, revision: number, decision: ApprovalDecision, reference: string): Promise<RevisionApproval | null>;
   history?(subject: string, id: string): Promise<HistoryEntry[] | null>;
   snapshot?(subject: string, id: string, revision: number): Promise<StoredProject | null>;
@@ -109,14 +111,14 @@ export class PostgresProjects implements ProjectRepository {
         bool_and(c.relrowsecurity AND c.relforcerowsecurity AND
           NOT pg_has_role(current_user, c.relowner, 'MEMBER')) AS protected
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public' AND c.relname IN ('network_projects', 'network_project_revisions', 'network_project_members', 'network_project_activity', 'network_project_invitations', 'network_project_approvals')
+      WHERE n.nspname = 'public' AND c.relname IN ('network_projects', 'network_project_revisions', 'network_project_members', 'network_project_activity', 'network_project_invitations', 'network_project_approvals', 'network_project_review_requests')
     `);
     const row = result.rows[0];
-    if (row.privileged || row.tables !== 6 || !row.protected)
+    if (row.privileged || row.tables !== 7 || !row.protected)
       throw new Error("Database role or row-level security is unsafe");
     const policies = await this.pool
       .query(`SELECT tablename, policyname FROM pg_policies
-      WHERE schemaname = 'public' AND tablename IN ('network_projects', 'network_project_revisions', 'network_project_members', 'network_project_activity', 'network_project_invitations', 'network_project_approvals')`);
+      WHERE schemaname = 'public' AND tablename IN ('network_projects', 'network_project_revisions', 'network_project_members', 'network_project_activity', 'network_project_invitations', 'network_project_approvals', 'network_project_review_requests')`);
     const expected = ["network_projects:project_read", "network_projects:project_insert",
       "network_projects:project_update", "network_project_revisions:revision_read",
       "network_project_revisions:revision_insert", "network_project_members:member_read",
@@ -124,7 +126,8 @@ export class PostgresProjects implements ProjectRepository {
       "network_project_members:member_delete", "network_project_activity:activity_read",
       "network_project_activity:activity_insert", "network_project_invitations:invitation_read",
       "network_project_invitations:invitation_insert", "network_project_invitations:invitation_update",
-      "network_project_approvals:approval_read", "network_project_approvals:approval_insert"];
+      "network_project_approvals:approval_read", "network_project_approvals:approval_insert",
+      "network_project_review_requests:review_request_read", "network_project_review_requests:review_request_insert"];
     if (policies.rows.length !== expected.length ||
       expected.some((name) => !policies.rows.some((p) => `${p.tablename}:${p.policyname}` === name)))
       throw new Error("Unexpected subject policies");
@@ -143,7 +146,10 @@ export class PostgresProjects implements ProjectRepository {
       has_any_column_privilege(current_user, 'public.network_project_revisions', 'UPDATE') OR
       has_any_column_privilege(current_user, 'public.network_project_approvals', 'UPDATE') OR
       has_table_privilege(current_user, 'public.network_project_approvals', 'DELETE') OR
-      has_table_privilege(current_user, 'public.network_project_approvals', 'TRUNCATE') AS excessive`);
+      has_table_privilege(current_user, 'public.network_project_approvals', 'TRUNCATE') OR
+      has_any_column_privilege(current_user, 'public.network_project_review_requests', 'UPDATE') OR
+      has_table_privilege(current_user, 'public.network_project_review_requests', 'DELETE') OR
+      has_table_privilege(current_user, 'public.network_project_review_requests', 'TRUNCATE') AS excessive`);
     if (privileges.rows[0].excessive)
       throw new Error("Excessive database privileges");
   }
@@ -293,6 +299,23 @@ export class PostgresProjects implements ProjectRepository {
       `INSERT INTO public.network_project_activity (id, owner_subject, project_id, action, revision)
        VALUES ($1, $2, $3, $4, $5)`, [randomUUID(), owner, id, action, revision ?? null]);
   }
+  async requestReview(subject: string, id: string, revision: number, reference: string): Promise<ReviewRequest | null> {
+    return this.transaction(subject, async client => {
+      const access = await client.query<{ owner_subject: string; role: ProjectRole }>(
+        `SELECT p.owner_subject, ${accessRole} FROM public.network_projects p WHERE p.id = $2`, [subject, id]);
+      const entry = access.rows[0];
+      if (!entry || entry.role === "viewer") return null;
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [entry.owner_subject]);
+      const result = await client.query<{ created_at: Date }>(
+        `INSERT INTO public.network_project_review_requests (owner_subject, project_id, revision, requester_subject, reference)
+         SELECT p.owner_subject, p.id, p.revision, $4, $5 FROM public.network_projects p
+         WHERE p.owner_subject = $1 AND p.id = $2 AND p.revision = $3 AND ($1 = $4 OR EXISTS (
+           SELECT 1 FROM public.network_project_members m WHERE m.owner_subject = p.owner_subject AND m.project_id = p.id AND m.member_subject = $4 AND m.role = 'editor'
+         )) AND NOT EXISTS (SELECT 1 FROM public.network_project_approvals a WHERE a.owner_subject = p.owner_subject AND a.project_id = p.id AND a.revision = p.revision)
+         ON CONFLICT DO NOTHING RETURNING created_at`, [entry.owner_subject, id, revision, subject, reference]);
+      return result.rows[0] ? { revision, reference, requester: subject, createdAt: result.rows[0].created_at.toISOString() } : null;
+    });
+  }
   async approve(subject: string, id: string, revision: number, decision: ApprovalDecision, reference: string): Promise<RevisionApproval | null> {
     return this.transaction(subject, async client => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [subject]);
@@ -307,13 +330,15 @@ export class PostgresProjects implements ProjectRepository {
   async history(subject: string, id: string): Promise<HistoryEntry[] | null> {
     if (!(await this.get(subject, id))) return null;
     return this.transaction(subject, async client => {
-      const result = await client.query<{revision: number; name: string; created_at: Date; decision: ApprovalDecision | null; reference: string | null; decided_at: Date | null}>(
-        `SELECT r.revision, r.name, r.created_at, a.decision, a.reference, a.created_at AS decided_at
+      const result = await client.query<{revision: number; name: string; created_at: Date; decision: ApprovalDecision | null; reference: string | null; decided_at: Date | null; request_reference: string | null; requester_subject: string | null; requested_at: Date | null}>(
+        `SELECT r.revision, r.name, r.created_at, a.decision, a.reference, a.created_at AS decided_at, q.reference AS request_reference, q.requester_subject, q.created_at AS requested_at
          FROM public.network_project_revisions r LEFT JOIN public.network_project_approvals a
          ON a.owner_subject = r.owner_subject AND a.project_id = r.project_id AND a.revision = r.revision
+         LEFT JOIN public.network_project_review_requests q ON q.owner_subject = r.owner_subject AND q.project_id = r.project_id AND q.revision = r.revision
          WHERE r.project_id = $1 ORDER BY r.revision DESC LIMIT 1000`, [id]);
       return result.rows.map(r => ({ revision: r.revision, name: r.name, createdAt: r.created_at.toISOString(),
-        ...(r.decision && r.reference && r.decided_at ? { approval: { revision: r.revision, decision: r.decision, reference: r.reference, createdAt: r.decided_at.toISOString() } } : {}) }));
+        ...(r.decision && r.reference && r.decided_at ? { approval: { revision: r.revision, decision: r.decision, reference: r.reference, createdAt: r.decided_at.toISOString() } } : {}),
+        ...(r.request_reference && r.requester_subject && r.requested_at ? { reviewRequest: { revision: r.revision, reference: r.request_reference, requester: r.requester_subject, createdAt: r.requested_at.toISOString() } } : {}) }));
     });
   }
   async snapshot(subject: string, id: string, revision: number): Promise<StoredProject | null> {

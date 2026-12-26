@@ -144,6 +144,8 @@ export async function generateProjectReport(
     if (dossier.client) text(`Client : ${dossier.client}`);
     if (dossier.reference) text(`Référence : ${dossier.reference}`);
     if (dossier.technician) text(`Technicien : ${dossier.technician}`);
+    if (dossier.dueDate) text(`Échéance : ${dossier.dueDate}`);
+    if (dossier.stage) text(`État déclaré : ${{ planned: "Planifié", design: "Conception", review: "En revue", intervention: "Intervention", completed: "Terminé" }[dossier.stage] ?? dossier.stage}`);
     if (dossier.scope) {
       text("Périmètre et notes", { font: bold });
       for (const line of dossier.scope.split(/\r?\n/)) text(line);

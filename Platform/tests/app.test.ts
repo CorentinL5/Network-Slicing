@@ -399,3 +399,14 @@ test("revision decision API requires an owner and rejects invalid or stale decis
   assert.equal((await post("owner", 2, "approved")).statusCode, 409);
   assert.equal((await post("owner", 1, "approved")).statusCode, 201);
 });
+
+test("review request API accepts editor/owner and rejects viewer and invalid date metadata", async (t) => {
+  const id = randomUUID();
+  const repository = { async get(subject: string) { return { role: subject }; }, async requestReview(subject: string, _id: string, revision: number, reference: string) { return { revision, reference, requester: subject, createdAt: new Date().toISOString() }; } } as unknown as ProjectRepository;
+  const app = buildApp({ repository, verifyToken: async token => token }); t.after(() => app.close());
+  const post = (actor: string) => app.inject({ method: "POST", url: `/projects/${id}/review-request`, headers: auth(actor), payload: { revision: 1, reference: "REC" } });
+  assert.equal((await post("viewer")).statusCode, 404);
+  assert.equal((await post("editor")).statusCode, 201);
+  assert.equal((await post("owner")).statusCode, 201);
+  assert.equal((await app.inject({ method: "POST", url: "/projects", headers: auth("owner"), payload: { name: "Test", topology: {nodes:[],edges:[]}, dossier: {dueDate:"2027-02-29"} } })).statusCode, 400);
+});

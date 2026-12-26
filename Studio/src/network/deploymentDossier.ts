@@ -15,6 +15,7 @@ import { ipv6Inventory } from "./ipv6.ts";
 import { escapeCsvCell } from "./ipam.ts";
 import { materialSchedule } from "./billOfMaterials.ts";
 import { flowTestCsv, serviceDependencyCsv } from "./acceptanceTests.ts";
+import { qualificationCsv } from "./qualificationCsv.ts";
 import { exportFieldEvidence } from "./fieldEvidence.ts";
 import { validateLabEvidence, type LabEvidence } from "./labEvidence.ts";
 
@@ -56,6 +57,7 @@ export async function createDeploymentDossier(
     files[`laboratoire/${engine}-manifest.json`] = strToU8(checked.manifest);
     files[`laboratoire/${engine}-report.json`] = strToU8(JSON.stringify(checked.report, null, 2));
   }
+  files["QUALIFICATION.csv"] = strToU8(await qualificationCsv(snapshot, labEvidence.map(item => item.report), qualification.evidence));
   if (engines.size) files["laboratoire/README.md"] = strToU8("# Résultats externes déclarés\n\nLes rapports sont liés à la révision du projet et au manifeste d’entrée. Batfish indique l’état d’analyse, Containerlab l’état des conteneurs. Ces rapports ne certifient pas les flux ni le matériel.\n" + (edited.length ? "Les configurations modifiées manuellement dans ce dossier ne sont pas couvertes par ces résultats.\n" : ""));
   const materials = materialSchedule(snapshot.topology);
   const materialRows = [["Category", "Description", "Quantity"],

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, Save } from "lucide-react";
 import { Modal } from "./Modal";
 import { useLanguage } from "../i18n/Language";
-import { dossierFields, readDossierDetails, type DossierDetails } from "../network/dossierDetails";
+import { dossierFields, dossierStages, readDossierDetails, type DossierDetails } from "../network/dossierDetails";
 import type { Project } from "../network/projects";
 
 export function ReportDialog({
@@ -50,6 +50,8 @@ export function ReportDialog({
     reference: t("Référence du projet", "Project reference"),
     technician: t("Technicien", "Technician"),
     scope: t("Périmètre et notes", "Scope and notes"),
+    dueDate: t("Échéance", "Due date"),
+    stage: t("État du dossier", "Dossier stage"),
   };
   return (
     <Modal title={t("Dossier technique PDF", "Technical PDF dossier")} close={close}>
@@ -74,6 +76,7 @@ export function ReportDialog({
             </label>
           ))}
         </div>
+        <div className="settings-grid"><label>{labels.dueDate}<input type="date" value={details.dueDate ?? ""} onChange={event => { setDetails(current => ({ ...current, dueDate: event.target.value })); setSaved(false); }}/></label><label>{labels.stage}<select value={details.stage ?? ""} onChange={event => { setDetails(current => ({ ...current, stage: event.target.value })); setSaved(false); }}><option value="">{t("Non renseigné", "Unspecified")}</option>{dossierStages.map((stage, index) => <option key={stage} value={stage}>{[t("Planifié", "Planned"),t("Conception", "Design"),t("En revue", "In review"),t("Intervention", "Intervention"),t("Terminé", "Completed")][index]}</option>)}</select></label></div>
         <label>{labels.scope}
           <textarea maxLength={dossierFields.scope} rows={4} value={details.scope ?? ""} onChange={(event) => {
             setDetails(current => ({ ...current, scope: event.target.value }));

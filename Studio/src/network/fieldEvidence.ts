@@ -1,6 +1,7 @@
 import type { TestEvidence } from "./qualification.ts";
 import type { Project } from "./projects.ts";
-import { projectRevision } from "./revision.ts";
+import { projectRevision, sha256 } from "./revision.ts";
+import { prepareDeployment } from "./configurations.ts";
 
 const MAX_BYTES = 500_000;
 const text = (value: unknown, max = 120): value is string => typeof value === "string" && value.length <= max && [...value].every(character => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127);
@@ -17,9 +18,15 @@ export function readFieldEvidence(value: unknown): TestEvidence {
   return result;
 }
 
+/** Bind declarations to the actual generated output, including separate candidates. */
+export function configurationEvidenceDigest(project: Project) {
+  const preparation = prepareDeployment(project.topology);
+  return sha256(new TextEncoder().encode(JSON.stringify(preparation.devices.map(entry => ({ id: entry.id, configuration: entry.configuration ?? null })))));
+}
+
 export async function exportFieldEvidence(project: Project, evidence: Record<string, TestEvidence>) {
   const entries = project.topology.nodes.flatMap(node => Object.hasOwn(evidence, node.id) ? [{ id: node.id, evidence: readFieldEvidence(evidence[node.id]) }] : []);
-  const raw = JSON.stringify({ version: 1, revision: await projectRevision(project), source: "technician-declared", entries }, null, 2);
+  const raw = JSON.stringify({ version: 2, revision: await projectRevision(project), configurationDigest: await configurationEvidenceDigest(project), source: "technician-declared", entries }, null, 2);
   if (new TextEncoder().encode(raw).length > MAX_BYTES) throw new Error("Field report too large");
   return raw;
 }
@@ -27,13 +34,14 @@ export async function exportFieldEvidence(project: Project, evidence: Record<str
 export async function importFieldEvidence(raw: string, project: Project): Promise<Record<string, TestEvidence>> {
   if (raw.length > MAX_BYTES) throw new Error("Field report too large");
   const value: unknown = JSON.parse(raw);
-  if (!record(value) || value.version !== 1 || value.source !== "technician-declared" || value.revision !== await projectRevision(project) || !Array.isArray(value.entries) || value.entries.length > project.topology.nodes.length) throw new Error("Field report does not match the project revision");
+  if (!record(value) || (value.version !== 1 && value.version !== 2) || value.source !== "technician-declared" || value.revision !== await projectRevision(project) || !Array.isArray(value.entries) || value.entries.length > project.topology.nodes.length) throw new Error("Field report does not match the project revision");
+  if (value.version === 2 && value.configurationDigest !== await configurationEvidenceDigest(project)) throw new Error("Field report does not match the generated configurations");
   const result: Record<string, TestEvidence> = Object.create(null);
   const ids = new Set(project.topology.nodes.map(node => node.id));
   for (const entry of value.entries) {
     if (!record(entry) || typeof entry.id !== "string" || !ids.has(entry.id) || Object.hasOwn(result, entry.id)) throw new Error("Invalid field report device");
     const evidence = readFieldEvidence(entry.evidence);
-    if (evidence.passed && !evidence.fieldTest) evidence.passed = false;
+    if (evidence.passed && (!evidence.fieldTest || value.version === 1)) evidence.passed = false;
     result[entry.id] = evidence;
   }
   return result;

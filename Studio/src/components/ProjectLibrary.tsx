@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Archive, FolderOpen, History, Search, Trash2 } from "lucide-react";
 import { useLanguage } from "../i18n/Language";
 import { Modal } from "./Modal";
+import { dossierStages, readDossierDetails } from "../network/dossierDetails";
+import { escapeCsvCell } from "../network/ipam";
 import type { Project, ProjectStore } from "../network/projects";
 import { assignFolder, moveProject, purgeProject, removeProjectVersion, restoreProjectVersion, saveProjectVersion, type ProjectLocation } from "../network/projectLibrary";
 import "./ProjectLibrary.css";
@@ -21,7 +23,8 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
   const t = (fr: string, en: string) => language === "fr" ? fr : en;
   const [location, setLocation] = useState<ProjectLocation>("projects");
   const [query, setQuery] = useState("");
-  const [grouping, setGrouping] = useState<"folder" | "client">("folder");
+  const [stageFilter, setStageFilter] = useState("");
+  const [grouping, setGrouping] = useState<"folder" | "client" | "stage">("folder");
   const [selectedId, setSelectedId] = useState(store.activeProjectId);
   const [folder, setFolder] = useState(store.projects.find(project => project.id === store.activeProjectId)?.folder ?? "");
   const [versionName, setVersionName] = useState("");
@@ -33,8 +36,9 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
   const reference = references.find(item => item.id === comparisonId);
   const comparison = selected && reference ? compareArchitectures(reference.topology, selected.topology) : undefined;
   const normalized = query.trim().toLocaleLowerCase();
-  const filtered = projects.filter(project => `${project.name} ${project.folder ?? ""} ${project.dossier?.client ?? ""} ${project.dossier?.reference ?? ""} ${project.dossier?.technician ?? ""}`.toLocaleLowerCase().includes(normalized));
-  const groupOf = (project: Project) => grouping === "client" ? project.dossier?.client ?? "" : project.folder ?? "";
+  const stageLabels: Record<string, string> = { planned: t("Planifié", "Planned"), design: t("Conception", "Design"), review: t("En revue", "In review"), intervention: t("Intervention", "Intervention"), completed: t("Terminé", "Completed"), "": t("Non renseigné", "Unspecified") };
+  const filtered = projects.filter(project => (!stageFilter || (project.dossier?.stage ?? "") === stageFilter) && `${project.name} ${project.folder ?? ""} ${project.dossier?.client ?? ""} ${project.dossier?.reference ?? ""} ${project.dossier?.technician ?? ""}`.toLocaleLowerCase().includes(normalized));
+  const groupOf = (project: Project) => grouping === "client" ? project.dossier?.client ?? "" : grouping === "stage" ? project.dossier?.stage ?? "" : project.folder ?? "";
   const groups = [...new Set(filtered.map(groupOf))].sort((a, b) => a.localeCompare(b));
   const folders = [...new Set([...store.projects, ...(store.archived ?? []), ...(store.trash ?? [])].flatMap(project => project.folder ? [project.folder] : []))].sort();
   const tabs = [
@@ -42,6 +46,13 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
     { id: "archived" as const, label: t("Archives", "Archive"), icon: Archive },
     { id: "trash" as const, label: t("Corbeille", "Trash"), icon: Trash2 },
   ];
+  function exportTracking() {
+    const rows = [["Project", "Client", "Reference", "Technician", "Stage", "Due date", "Devices"], ...filtered.map(project => [project.name, project.dossier?.client ?? "", project.dossier?.reference ?? "", project.dossier?.technician ?? "", project.dossier?.stage ?? "", project.dossier?.dueDate ?? "", String(project.topology.nodes.length)])];
+    download("PROJECT-TRACKING.csv", rows.map(row => row.map(escapeCsvCell).join(",")).join("\r\n") + "\r\n");
+  }
+  function updateTracking(patch: { stage?: string; dueDate?: string }) {
+    if (selected) change(current => ({ ...current, projects: current.projects.map(project => project.id === selected.id ? { ...project, dossier: readDossierDetails({ ...project.dossier, ...patch }) } : project) }));
+  }
   function select(project?: Project) {
     setSelectedId(project?.id ?? "");
     setFolder(project?.folder ?? "");
@@ -63,10 +74,11 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
       <div className="library-columns">
         <section className="library-list">
           <label className="library-search"><Search size={16}/><input aria-label={t("Rechercher un projet", "Search projects")} placeholder={t("Projet, client, référence", "Project, client, reference")} value={query} onChange={event => setQuery(event.target.value)}/></label>
-          <label>{t("Regrouper par", "Group by")}<select value={grouping} onChange={e => setGrouping(e.target.value as typeof grouping)}><option value="folder">{t("Dossier", "Folder")}</option><option value="client">{t("Client", "Client")}</option></select></label>
-          {groups.map(group => <section key={group} className="library-folder"><h3><FolderOpen size={16}/>{group || (grouping === "client" ? t("Sans client", "No client") : t("Sans dossier", "No folder"))}</h3>
+          <label>{t("Regrouper par", "Group by")}<select value={grouping} onChange={e => setGrouping(e.target.value as typeof grouping)}><option value="folder">{t("Dossier", "Folder")}</option><option value="client">{t("Client", "Client")}</option><option value="stage">{t("État", "Stage")}</option></select></label>
+          <label>{t("Filtrer par état", "Filter by stage")}<select value={stageFilter} onChange={e => setStageFilter(e.target.value)}><option value="">{t("Tous", "All")}</option>{dossierStages.map(stage => <option key={stage} value={stage}>{stageLabels[stage]}</option>)}</select></label><button className="secondary" disabled={!filtered.length} onClick={exportTracking}>{t("Exporter le suivi CSV", "Export tracking CSV")}</button>
+          {groups.map(group => <section key={group} className="library-folder"><h3><FolderOpen size={16}/>{grouping === "stage" ? stageLabels[group] : group || (grouping === "client" ? t("Sans client", "No client") : t("Sans dossier", "No folder"))}</h3>
             {filtered.filter(project => groupOf(project) === group).map(project => <button key={project.id} type="button" className={`library-project ${selectedId === project.id ? "selected" : ""}`} aria-pressed={selectedId === project.id} onClick={() => select(project)}>
-              <strong>{project.name}</strong><small>{project.dossier?.reference && `${project.dossier.reference} · `}{project.topology.nodes.length} {t("équipements", "devices")} · {project.versions?.length ?? 0} {(project.versions?.length ?? 0) === 1 ? "version" : "versions"}</small>
+              <strong>{project.name}</strong>{(project.dossier?.stage || project.dossier?.dueDate) && <small>{stageLabels[project.dossier.stage ?? ""]} {project.dossier.dueDate && `· ${project.dossier.dueDate}`}</small>}<small>{project.dossier?.reference && `${project.dossier.reference} · `}{project.topology.nodes.length} {t("équipements", "devices")} · {project.versions?.length ?? 0} {(project.versions?.length ?? 0) === 1 ? "version" : "versions"}</small>
             </button>)}
           </section>)}
           {!filtered.length && <p className="muted">{t("Aucun projet.", "No projects.")}</p>}
@@ -92,6 +104,7 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
               }}>{t("Confirmer", "Confirm")}</button></div>
             </div>}
             {location === "projects" && <>
+              <div className="settings-grid"><label>{t("État du dossier", "Dossier stage")}<select value={selected.dossier?.stage ?? ""} onChange={e => updateTracking({ stage: e.target.value })}><option value="">{stageLabels[""]}</option>{dossierStages.map(stage => <option key={stage} value={stage}>{stageLabels[stage]}</option>)}</select></label><label>{t("Échéance", "Due date")}<input type="date" value={selected.dossier?.dueDate ?? ""} onChange={e => updateTracking({ dueDate: e.target.value })}/></label></div>
               <form className="library-form" onSubmit={event => { event.preventDefault(); change(current => assignFolder(current, selected.id, folder)); }}>
                 <label>{t("Dossier client", "Client folder")}<input value={folder} maxLength={120} list="library-folder-options" placeholder={t("Choisir ou créer un dossier", "Choose or create a folder")} onChange={event => setFolder(event.target.value)}/></label>
                 <datalist id="library-folder-options">{folders.map(name => <option key={name} value={name}/>)}</datalist>

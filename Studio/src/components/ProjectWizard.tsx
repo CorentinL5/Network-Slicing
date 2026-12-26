@@ -121,7 +121,7 @@ export function ProjectWizard({
     <div className="wizard">
       <div className="step-progress">
         {["Type de réseau", "Vos besoins", "Résumé"].map((stepName, i) => (
-          <span className={i <= step ? "current" : ""} key={t(stepName)}>
+          <span className={i <= step ? "current" : ""} aria-current={i === step ? "step" : undefined} key={t(stepName)}>
             {i + 1}. {t(stepName)}
           </span>
         ))}

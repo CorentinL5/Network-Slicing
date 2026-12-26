@@ -187,3 +187,14 @@ test("sandbox lifecycle removes Pro on restriction, permits renewal and permits 
   assert.notEqual((await billing.checkout("alice", "yearly")).id, transaction.id);
   assert.deepEqual(purchased, [prices.monthly, prices.yearly]);
 });
+
+test("billing provider failure does not grant Pro or create a checkout", async (t) => {
+  const billing = new SandboxBilling({ get: async () => "test-transaction", withCheckout: async (_subject, operation) => operation("test-transaction") }, { create: async () => { throw new Error("must not create"); }, inspect: async () => { throw new Error("provider offline"); } }, prices);
+  const app = buildApp({ repository: {} as ProjectRepository, billing, verifyToken: async token => token }); t.after(() => app.close());
+  const headers = { authorization: "Bearer alice" };
+  const status = await app.inject({ method: "GET", url: "/entitlements", headers });
+  assert.equal(status.statusCode, 500);
+  assert.deepEqual(status.json(), { error: "internal_error" });
+  const checkout = await app.inject({ method: "POST", url: "/billing/checkout", headers, payload: { term: "monthly" } });
+  assert.equal(checkout.statusCode, 500);
+});

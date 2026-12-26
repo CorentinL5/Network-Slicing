@@ -1,5 +1,5 @@
 import type { FlowTest, Topology } from "./projects.ts";
-import { simulateFlow, simulateLinkFailure, type FlowProbe, type SimulationResult } from "./simulation.ts";
+import { simulateFlow, simulateLinkFailure, simulateLinkFailures, type FlowProbe, type SimulationResult } from "./simulation.ts";
 import { buildDeploymentDependencies } from "./deploymentDependencies.ts";
 import { escapeCsvCell } from "./ipam.ts";
 
@@ -21,6 +21,39 @@ export function runFlowTests(topology: Topology) {
     }
     return { test, result, outcome: result.status === "unknown" ? "unknown" as const : result.status === test.expected ? "pass" as const : "fail" as const };
   });
+}
+
+/** The temporary outage replaces any outage stored on the saved check. */
+export function runFailureScenario(topology: Topology, testId: string, edgeIds: string[]) {
+  const test = topology.flowTests?.find(item => item.id === testId);
+  if (!test) throw new Error("Controle introuvable.");
+  if (!uniqueEndpoint(topology, test.source) || !uniqueEndpoint(topology, test.target))
+    throw new Error("Choisissez deux equipements avec une seule interface IPv4 active.");
+  const probe: FlowProbe = test.protocol === "icmp" ? { protocol: "icmp" } : { protocol: test.protocol, sourcePort: test.sourcePort, destinationPort: test.destinationPort };
+  return simulateLinkFailures(topology, test.source, test.target, edgeIds, probe);
+}
+
+/** Compare the baseline, each selected link outage, and the combined outage.
+ * The saved check's expected result is reported for reference only. An outage
+ * may legitimately change that result, so this matrix does not mark it as a pass.
+ */
+export function failureScenarioMatrix(topology: Topology, testId: string, edgeIds: string[]) {
+  const combined = runFailureScenario(topology, testId, edgeIds);
+  const test = topology.flowTests!.find(item => item.id === testId)!;
+  const rows = [{ scenario: "baseline", failedEdges: [] as string[], result: combined.before }];
+  for (const edge of edgeIds) {
+    const result = edgeIds.length === 1 ? combined.after : runFailureScenario(topology, testId, [edge]).after;
+    rows.push({ scenario: "single", failedEdges: [edge], result });
+  }
+  if (edgeIds.length > 1) rows.push({ scenario: "combined", failedEdges: [...edgeIds], result: combined.after });
+  return { test, rows };
+}
+
+export function failureScenarioCsv(topology: Topology, testId: string, edgeIds: string[]) {
+  const matrix = failureScenarioMatrix(topology, testId, edgeIds);
+  const rows = [["Check", "Scenario", "Failed links", "Saved expectation", "Observed", "Explanation"],
+    ...matrix.rows.map(row => [matrix.test.name, row.scenario, row.failedEdges.join(" | "), matrix.test.expected, row.result.status, row.result.message])];
+  return rows.map(row => row.map(escapeCsvCell).join(",")).join("\r\n") + "\r\n";
 }
 
 /** Use declared service dependency references. A network path never proves that an application responds. */

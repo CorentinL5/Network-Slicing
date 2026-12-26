@@ -98,6 +98,7 @@ services:
       - ../Platform/sql/004_project_members.sql:/docker-entrypoint-initdb.d/02-members.sql:ro
       - ../Platform/sql/005_dossiers_collaboration.sql:/docker-entrypoint-initdb.d/03-collaboration.sql:ro
       - ../Platform/sql/006_revision_approvals.sql:/docker-entrypoint-initdb.d/04-approvals.sql:ro
+      - ../Platform/sql/007_review_requests.sql:/docker-entrypoint-initdb.d/06-review-requests.sql:ro
       - ./db/10-api-login.sh:/docker-entrypoint-initdb.d/10-api-login.sh:ro
     networks: [appdb]
     healthcheck:

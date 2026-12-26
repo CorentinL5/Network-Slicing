@@ -150,3 +150,24 @@ test("PostgreSQL approvals are immutable, owner-only and bound to the current re
   assert.equal(await repository.approve(owner, project.id, 1, "approved", "Old"), null);
   assert.ok(await repository.approve(owner, project.id, 2, "approved", "New review"));
 });
+
+test("PostgreSQL review requests allow owners and editors, never viewers; stale revisions stay closed", { skip: !url }, async (t) => {
+  const repository = new PostgresProjects(url!);
+  t.after(() => repository.close());
+  const owner = `review-owner-${randomUUID()}`, editor = `review-editor-${randomUUID()}`, viewer = `review-viewer-${randomUUID()}`;
+  const content = { name: "Review lab", topology: { nodes: [], edges: [] } };
+  const project = await repository.create(owner, content);
+  for (const [subject, role] of [[editor, "editor"], [viewer, "viewer"]] as const) {
+    const invite = await repository.invite(owner, project.id, { subject, role }); assert.ok(invite); await repository.acceptInvite(subject, invite.token);
+  }
+  assert.equal(await repository.requestReview(viewer, project.id, 1, "No"), null);
+  const requests = await Promise.all([repository.requestReview(editor, project.id, 1, "A"), repository.requestReview(owner, project.id, 1, "B")]);
+  assert.equal(requests.filter(Boolean).length, 1);
+  assert.equal((await repository.history(viewer, project.id))?.[0].reviewRequest?.reference, requests.find(Boolean)?.reference);
+  assert.ok(await repository.approve(owner, project.id, 1, "approved", "Decision"));
+  assert.equal(await repository.requestReview(editor, project.id, 1, "Again"), null);
+  await repository.update(editor, project.id, 1, content);
+  assert.equal((await repository.history(editor, project.id))?.[0].reviewRequest, undefined);
+  assert.equal(await repository.requestReview(editor, project.id, 1, "Stale"), null);
+  assert.ok(await repository.requestReview(editor, project.id, 2, "Current"));
+});

@@ -263,7 +263,7 @@ export function CloudProjects({
               </article>
             ))}
           </div>
-          {sharingId && projects.some(item => item.id === sharingId) && <CloudCollaboration key={sharingId} projectId={sharingId} owner={projects.find(item => item.id === sharingId)?.role === "owner"} onImport={onImport}/>}
+          {sharingId && projects.some(item => item.id === sharingId) && <CloudCollaboration key={sharingId} projectId={sharingId} owner={projects.find(item => item.id === sharingId)?.role === "owner"} editor={projects.find(item => item.id === sharingId)?.role === "editor"} onImport={onImport}/>}
           {monitorId && projects.some((item) => item.id === monitorId) && (
             <CloudMonitorPanel key={monitorId} projectId={monitorId} />
           )}

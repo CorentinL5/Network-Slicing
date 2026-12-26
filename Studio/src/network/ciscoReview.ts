@@ -80,8 +80,14 @@ function parseConfiguration(source: string): Observation {
       const hostname = /^hostname ([a-zA-Z][a-zA-Z0-9-]{0,62})$/.exec(line);
       const port = /^interface ([A-Za-z][A-Za-z0-9/.-]{0,63})$/.exec(line);
       const vlan = /^vlan (\d{1,4})$/.exec(line);
+      const ospf = /^router ospf ([1-9]\d{0,4})$/.exec(line);
       if (hostname) record("global|Nom", hostname[1]);
       else if (port) scope = port[1];
+      else if (ospf && Number(ospf[1]) <= 65535) record("global|Processus OSPF", ospf[1]);
+      else if (/^router ospf\b/.test(line)) {
+        ambiguous.add("global|Processus OSPF");
+        unsupportedLines++;
+      }
       else if (vlan && Number(vlan[1]) >= 1 && Number(vlan[1]) <= 4094) {
         scope = `VLAN ${Number(vlan[1])}`;
         record(`${scope}|Présence`, "Présent");
@@ -118,9 +124,27 @@ function parseConfiguration(source: string): Observation {
           line === "shutdown" ? "Désactivé" : "Activé",
         );
       else if (line === "ip address dhcp") record(`${scope}|IPv4`, "DHCP");
+      else if (/^ip helper-address\b/.test(line)) {
+        const helper = /^ip helper-address (\d{1,3}(?:\.\d{1,3}){3})$/.exec(line);
+        try {
+          if (!helper || helper[1].split(".").some(part => String(Number(part)) !== part)) throw new Error();
+          ipv4ToNumber(helper[1]);
+          record(`${scope}|Relais DHCP`, helper[1]);
+        } catch { ambiguous.add(`${scope}|Relais DHCP`); unsupportedLines++; }
+      }
+      else if (/^(?:no )?ip ospf \d+ area\b/.test(line)) {
+        const ospf = /^ip ospf ([1-9]\d{0,4}) area (0|[1-9]\d{0,9})$/.exec(line);
+        if (ospf && Number(ospf[1]) <= 65535 && Number(ospf[2]) <= 4294967295)
+          record(`${scope}|Aire OSPF`, `${ospf[1]} ${ospf[2]}`);
+        else { ambiguous.add(`${scope}|Aire OSPF`); unsupportedLines++; }
+      }
       else if (line === "no ip address") record(`${scope}|IPv4`, "Aucune");
       else if (/^ip address\b|^no ip address\b|^ip unnumbered\b|^vrf forwarding\b|^ip vrf forwarding\b/.test(line) && !address) {
         ambiguous.add(`${scope}|IPv4`);
+        if (/^(?:vrf forwarding|ip vrf forwarding)\b/.test(line)) {
+          ambiguous.add(`${scope}|Relais DHCP`);
+          ambiguous.add(`${scope}|Aire OSPF`);
+        }
         unsupportedLines++;
       } else if (address) {
         try {
@@ -163,6 +187,7 @@ export function reviewCiscoConfiguration(device: Device, source: string) {
     });
   }
   compare("global", "Nom", device.hostname);
+  if (device.ospf) compare("global", "Processus OSPF", String(device.ospf.process));
   for (const vlan of device.vlans) {
     compare(`VLAN ${vlan.id}`, "Présence", "Présent");
     compare(`VLAN ${vlan.id}`, "Nom", vlan.name);
@@ -185,6 +210,9 @@ export function reviewCiscoConfiguration(device: Device, source: string) {
     if (port.dhcp) compare(port.name, "IPv4", "DHCP");
     else if (port.address)
       compare(port.name, "IPv4", `${port.address} ${subnetMask(port.prefix)}`);
+    if (port.dhcpRelay) compare(port.name, "Relais DHCP", port.dhcpRelay);
+    if (device.ospf && port.ospfArea !== undefined)
+      compare(port.name, "Aire OSPF", `${device.ospf.process} ${port.ospfArea}`);
     for (const sub of port.subinterfaces ?? []) {
       const name = `${port.name}.${sub.vlan}`;
       compare(name, "État administratif", sub.enabled ? "Activé" : "Désactivé");

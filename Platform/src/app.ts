@@ -12,6 +12,12 @@ import {
   type SandboxBilling,
 } from "./billing.ts";
 
+function validDueDate(value: string | undefined) {
+  if (value === undefined) return true;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 type UpdateContent = ProjectContent & { expectedRevision: number };
 const idParams = {
   type: "object",
@@ -183,6 +189,20 @@ export function buildApp(dependencies: {
       if (Number(request.params.revision) > MAX_REVISIONS) return reply.code(404).send({ error: "not_found" });
       return (await repository.snapshot(subject(request), request.params.id, Number(request.params.revision))) ?? reply.code(404).send({ error: "not_found" });
     });
+    app.post<{ Params: { id: string }; Body: { revision: number; reference: string } }>("/projects/:id/review-request", {
+      schema: { params: idParams, body: { type: "object", additionalProperties: false, required: ["revision", "reference"], properties: {
+        revision: { type: "integer", minimum: 1, maximum: MAX_REVISIONS }, reference: { type: "string", minLength: 1, maxLength: 240, pattern: "^[^\\u0000-\\u001f\\u007f]+$" }
+      } } }
+    }, async (request, reply) => {
+      if (!repository.requestReview) return reply.code(503).send({ error: "review_unavailable" });
+      const actor = subject(request);
+      const project = await repository.get(actor, request.params.id);
+      if (!project || (project.role !== "owner" && project.role !== "editor")) return reply.code(404).send({ error: "not_found" });
+      const reference = request.body.reference.trim();
+      if (!reference) return reply.code(400).send({ error: "invalid_request" });
+      const result = await repository.requestReview(actor, request.params.id, request.body.revision, reference);
+      return result ? reply.code(201).send(result) : reply.code(409).send({ error: "revision_changed_or_already_reviewed" });
+    });
     app.post<{ Params: { id: string }; Body: { revision: number; decision: ApprovalDecision; reference: string } }>("/projects/:id/approval", {
       schema: { params: idParams, body: { type: "object", additionalProperties: false, required: ["revision", "decision", "reference"], properties: {
         revision: { type: "integer", minimum: 1, maximum: MAX_REVISIONS }, decision: { type: "string", enum: ["approved", "rejected"] },
@@ -301,7 +321,7 @@ export function buildApp(dependencies: {
       { schema: { body: createSchema } },
       async (request, reply) => {
         const name = request.body.name.trim();
-        if (!name) return reply.code(400).send({ error: "invalid_request" });
+        if (!name || !validDueDate(request.body.dossier?.dueDate)) return reply.code(400).send({ error: "invalid_request" });
         let topology: Record<string, unknown>;
         try {
           topology = validateTopology(request.body.topology);
@@ -321,7 +341,7 @@ export function buildApp(dependencies: {
       { schema: { params: idParams, body: updateSchema } },
       async (request, reply) => {
         const name = request.body.name.trim();
-        if (!name) return reply.code(400).send({ error: "invalid_request" });
+        if (!name || !validDueDate(request.body.dossier?.dueDate)) return reply.code(400).send({ error: "invalid_request" });
         let topology: Record<string, unknown>;
         try {
           topology = validateTopology(request.body.topology);

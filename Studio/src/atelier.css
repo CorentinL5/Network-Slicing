@@ -85,3 +85,53 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline-color:va
 :root[data-theme="dark"] .overlay .modal .success-result { background:#1b3b31; color:#b5edce; border-color:#426a56; }
 :root[data-theme="dark"] .overlay .modal .guide-note { background:var(--panel); color:var(--ink); border-color:var(--line); }
 :root[data-theme="dark"] .overlay .modal .diagnostics .warning { color:#f0bb83; }
+
+/* Semantic surfaces share foreground, background and border in both themes. */
+:root {
+  --info-bg: #e6f0f5; --info-fg: #23465d; --info-line: #b7cfdc;
+  --success-bg: #e5f2e9; --success-fg: #195839; --success-line: #aed2bc;
+  --warning-bg: #fff0d9; --warning-fg: #754707; --warning-line: #e7c68c;
+  --error-bg: #fae9e7; --error-fg: #912f27; --error-line: #dfb5b0;
+}
+:root[data-theme="dark"] {
+  --info-bg: #23383e; --info-fg: #d3edf5; --info-line: #52717b;
+  --success-bg: #203d32; --success-fg: #c1efd3; --success-line: #527b65;
+  --warning-bg: #3e3426; --warning-fg: #ffdfaa; --warning-line: #816643;
+  --error-bg: #422b2b; --error-fg: #ffc7c0; --error-line: #875a56;
+}
+:root .studio-dialog :is(.guide-note, .finding.info, .learning-labs [role="status"]) {
+  background: var(--info-bg); color: var(--info-fg); border-color: var(--info-line);
+}
+:root .studio-dialog :is(.success-result,.quick-valid,.review-status.match) {
+  background: var(--success-bg); color: var(--success-fg); border-color: var(--success-line);
+}
+:root .studio-dialog :is(.finding.warning,.review-status.unknown) {
+  background: var(--warning-bg); color: var(--warning-fg); border-color: var(--warning-line);
+}
+:root .studio-dialog :is(.finding.critical,.review-status.different,.error,.library-confirm) {
+  background: var(--error-bg); color: var(--error-fg); border-color: var(--error-line);
+}
+:root[data-theme] .studio-dialog :is(.guide-note,.finding,.success-result,.quick-valid,.library-confirm,.learning-labs [role="status"]) :is(strong,p,small,h3,span) { color: inherit; }
+:root .studio-dialog .guide-note strong { color: inherit; }
+:root .studio-dialog :is(.wizard-preview section,.wizard-addressing,.guide-topic,.site-link,.cloud-project-list article,.preparation-devices li,.qualification-evidence) { background:var(--panel); border-color:var(--line); color:var(--ink); }
+:root .studio-dialog :is(.wizard-addressing small,.wizard-preview small,.field-help,.preparation-modes small,.preparation-devices small,.library-version small) { color:var(--subtle); }
+:root .studio-dialog .step-progress { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+:root .studio-dialog .step-progress span { background:var(--panel); border:1px solid var(--line); color:var(--subtle); text-align:center; }
+:root .studio-dialog .step-progress span.current { background:var(--accent-soft); border-color:var(--accent); color:var(--ink); }
+:root .studio-dialog .step-progress span[aria-current="step"] { border:2px solid var(--accent); font-weight:700; }
+:root .studio-dialog .scenario-option { background:var(--surface); color:var(--ink); border-color:var(--line); }
+:root .studio-dialog .scenario-option:hover { background:var(--accent-soft); border-color:var(--accent); color:var(--ink); }
+:root .studio-dialog .scenario-option small { color:var(--subtle); }
+:root .studio-dialog :is(.tab-bar button,.preparation-summary > *, .flow-table th,.material-budget th) { background:var(--panel); color:var(--ink); border-color:var(--line); }
+:root[data-theme="dark"] .studio-dialog :is(.tab-bar button.active,.preparation-modes label.selected) { background:var(--accent-soft); color:var(--ink); border-color:var(--accent); }
+:root[data-theme="dark"] .studio-dialog :is(.tab-bar button.active,.preparation-modes label.selected) :is(strong,small) { color:var(--ink); }
+:root[data-theme="dark"] .studio-dialog :is(.error,.library-error,.diagnostics .error) { color:var(--error-fg); }
+:root[data-theme="dark"] .studio-dialog .diagnostics .warning { color:var(--warning-fg); }
+:root[data-theme="dark"] .studio-dialog .muted { color:var(--subtle); }
+:root[data-theme="dark"] .studio-dialog .primary:hover { color:#201713; }
+:root .studio-dialog :is(.settings-grid,.wizard,.wizard-preview,.preparation-content) > * { min-width:0; overflow-wrap:anywhere; }
+@media (max-width: 700px) {
+  :root .studio-dialog .step-progress span { padding:7px 4px; font-size:11px; }
+  :root .studio-dialog .wizard .modal-actions { position:sticky; bottom:0; z-index:2; background:var(--surface); border-top:1px solid var(--line); padding:10px 0 2px; margin-top:4px; }
+  :root .studio-dialog .wizard .modal-actions button { min-height:44px; }
+}
