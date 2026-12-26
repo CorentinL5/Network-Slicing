@@ -1,6 +1,6 @@
 /* Atelier: a warm drawing surface, precision chrome and copper actions. */
 :root { --paper:#f4f2ee; --surface:#fffefa; --ink:#242a2c; --subtle:#626b6a; --line:#d8d5ce; --grid-dot:#bdb9b0; --accent:#a94429; --accent-hover:#87351f; --accent-soft:#f7e8df; --chrome:#252b2d; --chrome-ink:#eaece8; --panel:#faf9f6; --shadow:0 12px 32px #26232012; color:var(--ink); background:var(--paper); font-family:"Segoe UI", Inter, Arial, sans-serif; }
-:root[data-theme="dark"] { --paper:#1c2224; --surface:#293033; --ink:#f0ede6; --subtle:#b9c3c0; --line:#495354; --grid-dot:#505a5a; --accent:#e39a76; --accent-hover:#f2b69a; --accent-soft:#523a30; --chrome:#111719; --chrome-ink:#f5eee7; --panel:#242b2e; --shadow:0 12px 32px #0005; color-scheme:dark; }
+:root[data-theme="dark"] { --paper:#101416; --surface:#293033; --ink:#f0ede6; --subtle:#b9c3c0; --line:#495354; --grid-dot:#505a5a; --accent:#e39a76; --accent-hover:#f2b69a; --accent-soft:#523a30; --chrome:#111719; --chrome-ink:#f5eee7; --panel:#242b2e; --shadow:0 12px 32px #0005; color-scheme:dark; }
 .studio, .workspace, .canvas, .workspace-popup .canvas .react-flow { background:var(--paper); color:var(--ink); }
 .topbar,.canvas-header,.mobile-canvas-tools,.studio footer { background:var(--surface); color:var(--ink); border-color:var(--line); }
 .topbar { box-shadow:none; border-bottom:1px solid var(--line); }
@@ -61,6 +61,10 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline-color:va
 .device-save-bar { position:sticky; bottom:0; z-index:2; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 0 2px; margin-top:12px; background:var(--surface); border-top:1px solid var(--line); }
 .device-save-bar span { flex:1; color:var(--subtle); font-size:12px; }
 .workspace.workspace-popup .canvas .react-flow { background:var(--paper)!important; }
+.flow, .flow .react-flow__background { background-color:var(--paper); }
+:root[data-theme="dark"] .flow .react-flow { --xy-minimap-mask-background-color:rgba(16,20,22,.55); --xy-attribution-background-color:var(--surface); }
+.canvas-empty { background:var(--surface); border-color:var(--line); color:var(--ink); }
+.canvas-empty p { color:var(--ink); }
 :root[data-theme="dark"] .studio-dialog .inspector-content section, :root[data-theme="dark"] .studio-dialog .settings-card, :root[data-theme="dark"] .studio-dialog .quick-preset, :root[data-theme="dark"] .studio-dialog .device-editor details { background:var(--panel)!important; border-color:var(--line)!important; color:var(--ink); }
 :root[data-theme="dark"] .studio-dialog :is(.settings-card,.inspector-content section) :is(label,p,h3,strong,small) { color:var(--ink); }
 .drawing-toolbar button[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }

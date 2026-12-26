@@ -537,8 +537,10 @@ th {
   }
 }
 .flow .react-flow {
-  --xy-background-color: #f6f9fc;
-  color-scheme: light;
+  --xy-background-color: var(--paper);
+  --xy-background-color-props: var(--paper);
+  --xy-minimap-background-color: var(--surface);
+  color-scheme: inherit;
 }
 .project-controls,
 .canvas-tools {
@@ -1605,7 +1607,7 @@ th {
 .saved.save-error { color: #9c3c35; }
 .saved.save-error i { background: #bf5049; }
 .canvas-empty { pointer-events: auto; display: grid; justify-items: center; gap: 12px; padding: 24px; width: min(330px, 90%); border: 1px solid #dfe6ef; background: #ffffffeb; border-radius: 14px; box-shadow: 0 8px 30px #213c6010; }
-.canvas-empty p { font-size: 15px; color: #4a637f; }
+.canvas-empty p { font-size: 15px; color: var(--ink); }
 .catalog-heading { display: flex; align-items: center; justify-content: space-between; }
 .mobile-workspace-nav button.workspace-prepare { background: #2165ad; color: #fff; }
 

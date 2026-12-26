@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.8)
+# Network Studio v7 (0.7.9)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
