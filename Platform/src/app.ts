@@ -97,6 +97,10 @@ export function buildApp(dependencies: {
   app.after(() => {
     app.get("/healthz", async () => ({ status: "ok" }));
     app.get("/session", async (request) => ({ subject: subject(request) }));
+    app.get("/entitlements", async (request) => {
+      const state = dependencies.billing ? await dependencies.billing.status(subject(request)) : "free";
+      return { environment: "sandbox", state, collaboration: !dependencies.billing || state === "pro", monitoring: !dependencies.billing || state === "pro", beta: !dependencies.billing };
+    });
     app.get("/billing/status", async (request) => ({
       enabled: Boolean(dependencies.billing),
       environment: "sandbox",
@@ -193,7 +197,13 @@ export function buildApp(dependencies: {
         properties: { subject: memberSubject, role: { type: "string", enum: ["editor", "viewer"] } } } }
     }, async (request, reply) => {
       if (!repository.invite) return reply.code(503).send({ error: "sharing_unavailable" });
-      const result = await repository.invite(subject(request), request.params.id, request.body);
+      const actor = subject(request);
+      if (dependencies.billing) {
+        const project = await repository.get(actor, request.params.id);
+        if (!project || project.role !== "owner") return reply.code(404).send({ error: "not_found" });
+        if (await dependencies.billing.status(actor) !== "pro") return reply.code(403).send({ error: "pro_required" });
+      }
+      const result = await repository.invite(actor, request.params.id, request.body);
       return result ? reply.code(201).send(result) : reply.code(404).send({ error: "not_found" });
     });
     app.delete<{ Params: { id: string; inviteId: string } }>("/projects/:id/invitations/:inviteId", {
@@ -220,6 +230,8 @@ export function buildApp(dependencies: {
         const project = await repository.get(owner, request.params.id);
         if (!project || (project.role && project.role !== "owner"))
           return reply.code(404).send({ error: "not_found" });
+        if (dependencies.billing && await dependencies.billing.status(owner) !== "pro")
+          return reply.code(403).send({ error: "pro_required" });
         if (!dependencies.monitoring)
           return reply.code(503).send({ error: "monitoring_unavailable" });
         return dependencies.monitoring.list(owner, request.params.id);
@@ -247,6 +259,8 @@ export function buildApp(dependencies: {
         const project = await repository.get(owner, request.params.id);
         if (!project || (project.role && project.role !== "owner"))
           return reply.code(404).send({ error: "not_found" });
+        if (dependencies.billing && await dependencies.billing.status(owner) !== "pro")
+          return reply.code(403).send({ error: "pro_required" });
         if (!dependencies.monitoring)
           return reply.code(503).send({ error: "monitoring_unavailable" });
         return dependencies.monitoring.history(

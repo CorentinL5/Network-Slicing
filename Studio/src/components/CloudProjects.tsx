@@ -34,6 +34,7 @@ export function CloudProjects({
   const [sharingId, setSharingId] = useState("");
   const [inviteToken, setInviteToken] = useState("");
   const [identity, setIdentity] = useState("");
+  const [entitlements, setEntitlements] = useState<Awaited<ReturnType<ReturnType<typeof cloudClient>["entitlements"]>> | null>(null);
   const [billing, setBilling] = useState<CloudBillingStatus | null>(null);
   const [checkoutUrl, setCheckoutUrl] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -127,6 +128,7 @@ export function CloudProjects({
                   setIdentity("");
                   setConfirmed(false);
                   setBilling(null);
+                  setEntitlements(null);
                   setCheckoutUrl("");
                 })
               }
@@ -165,11 +167,13 @@ export function CloudProjects({
                 void run(async () => {
                   setCheckoutUrl("");
                   setBilling(await cloudClient().billingStatus());
+                  setEntitlements(await cloudClient().entitlements());
                 })
               }
             >
               Vérifier mon abonnement de test
             </button>
+            {entitlements && <p className="guide-note">{entitlements.beta ? tr("Bêta : collaboration et supervision ouvertes.", "Beta: collaboration and monitoring are open.") : entitlements.collaboration ? tr("Droits Pro actifs (test).", "Pro entitlements active (test).") : tr("Les nouvelles invitations et la supervision nécessitent Pro en mode test.", "New invitations and monitoring require Pro in test mode.")}</p>}
             {billing && (
               <div className="guide-note">
                 <p>

@@ -149,3 +149,25 @@ test("live billing is unavailable and sandbox requires a valid configuration", (
   });
   assert.equal(settings?.checkoutOrigin, "https://checkout.example");
 });
+
+test("sandbox Pro is checked server-side before a new invitation", async (t) => {
+  const { billing, checkouts } = fixture();
+  const id = "12345678-1234-1234-1234-123456789012";
+  let invites = 0;
+  const repository = { async get(subject: string) { return subject === "alice" ? { role: "owner" } : null; }, async invite() { invites++; return { id, token: "a".repeat(64), expiresAt: "2026-12-27T00:00:00Z" }; } } as unknown as ProjectRepository;
+  const app = buildApp({ repository, billing, verifyToken: async token => token });
+  t.after(() => app.close());
+  const invite = (subject: string) => app.inject({ method: "POST", url: `/projects/${id}/invitations`, headers: { authorization: `Bearer ${subject}` }, payload: { subject: "recipient", role: "viewer" } });
+  assert.equal((await invite("alice")).statusCode, 403);
+  assert.equal((await invite("bob")).statusCode, 404);
+  assert.equal(invites, 0);
+  const pending = await billing.checkout("alice", "monthly");
+  assert.equal((await invite("alice")).statusCode, 403);
+  checkouts.set(pending.id, { ...pending, state: "pro" });
+  const entitlements = await app.inject({ method: "GET", url: "/entitlements", headers: { authorization: "Bearer alice" } });
+  assert.equal(entitlements.json().collaboration, true);
+  assert.equal((await invite("alice")).statusCode, 201);
+  checkouts.set(pending.id, { ...pending, state: "restricted" });
+  assert.equal((await invite("alice")).statusCode, 403);
+  assert.equal(invites, 1);
+});

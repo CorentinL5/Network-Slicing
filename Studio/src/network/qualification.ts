@@ -22,6 +22,7 @@ export interface TestEvidence {
   version: string;
   reference: string;
   passed: boolean;
+  fieldTest?: { testedAt: string; positive: string; negative: string; recovery: string };
 }
 export interface DossierQualification {
   mode: QualificationMode;
@@ -129,6 +130,8 @@ export function interventionEvidenceBlockers(
       messages.push(`${entry.hostname} — confirmez le modèle réel, la version et la référence du test réussi.`);
       continue;
     }
+    if (supplied.fieldTest && (!Number.isFinite(Date.parse(supplied.fieldTest.testedAt)) || [supplied.fieldTest.positive, supplied.fieldTest.negative, supplied.fieldTest.recovery].some(value => !value.trim() || value.length > 500 || [...value].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127))))
+      messages.push(`${entry.hostname} — complétez les résultats positifs, négatifs et le retour arrière.`);
     if (supplied.version.trim() !== entry.version.trim())
       messages.push(`${entry.hostname} — version testée différente de la version du projet.`);
     if (entry.status === "declared" && supplied.model.trim() !== entry.model.trim())

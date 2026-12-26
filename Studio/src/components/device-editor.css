@@ -70,3 +70,8 @@
 .bulk-port-editor div > button { background: #2165ad; color: #fff; border-color: #2165ad; }
 .bulk-port-editor div > button:not(:disabled):hover { background: #194f87; }
 .bulk-port-editor [role="alert"] { color: #a63d30; }
+
+.config-added { color: #218557; }
+.config-removed { color: #c24a43; }
+[data-theme="dark"] .config-added { color: #85d9a8; }
+[data-theme="dark"] .config-removed { color: #ff9a94; }

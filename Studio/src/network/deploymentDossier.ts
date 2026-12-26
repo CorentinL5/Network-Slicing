@@ -15,6 +15,7 @@ import { ipv6Inventory } from "./ipv6.ts";
 import { escapeCsvCell } from "./ipam.ts";
 import { materialSchedule } from "./billOfMaterials.ts";
 import { flowTestCsv, serviceDependencyCsv } from "./acceptanceTests.ts";
+import { exportFieldEvidence } from "./fieldEvidence.ts";
 import { validateLabEvidence, type LabEvidence } from "./labEvidence.ts";
 
 /** Build all deliverables from one detached and validated design snapshot. */
@@ -45,6 +46,7 @@ export async function createDeploymentDossier(
   files["MATRICE-FLUX.csv"] = strToU8(policyCsv(snapshot.topology));
   if (snapshot.topology.flowTests?.length) files["RECETTE-FLUX.csv"] = strToU8(flowTestCsv(snapshot.topology));
   files["DEPENDANCES-SERVICES.csv"] = strToU8(serviceDependencyCsv(snapshot.topology));
+  if (qualification.evidence && Object.keys(qualification.evidence).length) files["RECETTE-MATERIEL.json"] = strToU8(await exportFieldEvidence(snapshot, qualification.evidence));
   const engines = new Set<string>();
   for (const evidence of labEvidence) {
     const checked = await validateLabEvidence(evidence, snapshot, revision);

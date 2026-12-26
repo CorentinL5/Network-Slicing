@@ -125,7 +125,7 @@ export function ensureAdvancedSupport(device: Device) {
         port.dhcp ||
         port.dhcpRelay ||
         (port.nativeVlan !== undefined &&
-          !["unifi", "omada"].includes(device.vendor)),
+          !["unifi", "omada", "aruba", "alcatel"].includes(device.vendor)),
     )
   )
     throw new Error(

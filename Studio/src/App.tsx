@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, type DragEvent } from "react";
+import { useState, useRef, useEffect, useMemo, lazy, Suspense, Component, type ReactNode, type DragEvent } from "react";
 import { version } from "../package.json";
 import {
   addEdge,
@@ -63,10 +63,7 @@ import { PhysicalRackPanel } from "./components/PhysicalRackPanel";
 import { prunePhysical } from "./network/physical";
 import { MonitorPanel } from "./components/MonitorPanel";
 import { escapeCsvCell } from "./network/ipam";
-import { CloudProjects } from "./components/CloudProjects";
-import { EncryptedBackup } from "./components/EncryptedBackup";
 import { loadLabEvidence } from "./network/labEvidence";
-import { ReportDialog } from "./components/ReportDialog";
 import { DeploymentPreparation } from "./components/DeploymentPreparation";
 import { interventionBlockers, type QualificationMode, type TestEvidence } from "./network/qualification";
 import { projectRevision } from "./network/revision";
@@ -91,31 +88,50 @@ import {
   undoHistory,
   redoHistory,
 } from "./network/projects";
-import { DeviceEditorDialog } from "./components/DeviceEditorDialog";
 import { ProjectLibrary } from "./components/ProjectLibrary";
 import { moveProject } from "./network/projectLibrary";
 import { Modal } from "./components/Modal";
 import { SiteManager } from "./components/SiteManager";
 import { ProjectWizard } from "./components/ProjectWizard";
-import { SecurityCenter } from "./components/SecurityCenter";
 import { TechnologyGuide } from "./components/TechnologyGuide";
 import { auditTopology, sitesOf, siteFor } from "./network/audit";
 import { vendors } from "./vendors";
 import { LanguageSelector, useLanguage } from "./i18n/Language";
-import { DiagramExport } from "./components/DiagramExport";
 import { FlowPolicyPanel } from "./components/FlowPolicyPanel";
 import { AcceptancePanel } from "./components/AcceptancePanel";
-import { ProductivityPanel } from "./components/ProductivityPanel";
-import { LabExchange } from "./components/LabExchange";
 import { Ipv6Planner } from "./components/Ipv6Planner";
 import { MaterialBudget } from "./components/MaterialBudget";
-import { NetBoxExchange } from "./components/NetBoxExchange";
 import { ConnectionPicker } from "./components/ConnectionPicker";
 import { InventoryExport } from "./components/InventoryExport";
-import { LearningLabs } from "./components/LearningLabs";
 import { QuickSwitch } from "./components/QuickSwitch";
 import { StageActions, CommandPalette, ProjectMenuActions } from "./components/WorkspaceActions";
 import { stages, isProjectAction, type Stage, type ActionId, type ProjectActionId, type Availability } from "./network/workspaceActions";
+
+const CloudProjects = lazy(() => import("./components/CloudProjects").then(module => ({ default: module.CloudProjects })));
+const EncryptedBackup = lazy(() => import("./components/EncryptedBackup").then(module => ({ default: module.EncryptedBackup })));
+const ReportDialog = lazy(() => import("./components/ReportDialog").then(module => ({ default: module.ReportDialog })));
+const SecurityCenter = lazy(() => import("./components/SecurityCenter").then(module => ({ default: module.SecurityCenter })));
+const DiagramExport = lazy(() => import("./components/DiagramExport").then(module => ({ default: module.DiagramExport })));
+const LabExchange = lazy(() => import("./components/LabExchange").then(module => ({ default: module.LabExchange })));
+const NetBoxExchange = lazy(() => import("./components/NetBoxExchange").then(module => ({ default: module.NetBoxExchange })));
+const LearningLabs = lazy(() => import("./components/LearningLabs").then(module => ({ default: module.LearningLabs })));
+const ProductivityPanel = lazy(() => import("./components/ProductivityPanel").then(module => ({ default: module.ProductivityPanel })));
+const DeviceEditorDialog = lazy(() => import("./components/DeviceEditorDialog").then(module => ({ default: module.DeviceEditorDialog })));
+
+class PanelLoadBoundary extends Component<{ children: ReactNode; language: string }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    const french = this.props.language === "fr";
+    return <div className="deferred-panel" role="alert"><p>{french ? "Impossible de charger cet outil. Actualisez la page après avoir sauvegardé votre projet." : "Could not load this tool. Refresh the page after saving your project."}</p><button className="secondary" onClick={() => window.location.reload()}>{french ? "Actualiser" : "Refresh"}</button></div>;
+  }
+}
+
+function DeferredPanel({ children }: { children: ReactNode }) {
+  const { language } = useLanguage();
+  return <PanelLoadBoundary language={language}><Suspense fallback={<div className="deferred-panel" role="status">{language === "fr" ? "Chargement de l’outil…" : "Loading tool…"}</div>}>{children}</Suspense></PanelLoadBoundary>
+}
 
 const kinds = {
   switch: { name: "Switch L2", icon: Server, prefix: "SW" },
@@ -481,7 +497,7 @@ function App() {
       {libraryOpen && <ProjectLibrary store={store} close={() => setLibraryOpen(false)} change={changeLibrary} error={libraryError}
         open={id => { setStore(current => ({ ...current, activeProjectId: id })); setLibraryOpen(false); }}
         blank={blankProject} backup={project => download(`${safeName(project.name)}.json`, exportProject(project))} download={download}/>}
-      {backupOpen && <Modal title={language === "fr" ? "Sauvegarde chiffrée" : "Encrypted backup"} close={() => setBackupOpen(false)}><EncryptedBackup project={active} download={download} restore={project => { ensureVendors(project); if (!changeLibrary(current => addProject(current, { ...project, id: crypto.randomUUID() }))) throw new Error(language === "fr" ? "Impossible d’enregistrer la copie locale." : "Could not save the local copy."); setBackupOpen(false); }}/></Modal>}
+      {backupOpen && <Modal title={language === "fr" ? "Sauvegarde chiffrée" : "Encrypted backup"} close={() => setBackupOpen(false)}><DeferredPanel><EncryptedBackup project={active} download={download} restore={project => { ensureVendors(project); if (!changeLibrary(current => addProject(current, { ...project, id: crypto.randomUUID() }))) throw new Error(language === "fr" ? "Impossible d’enregistrer la copie locale." : "Could not save the local copy."); setBackupOpen(false); }}/></DeferredPanel></Modal>}
       {projectDialog === "rename" && <Modal title={language === "fr" ? "Renommer le projet" : "Rename project"} close={() => setProjectDialog(null)}>
         <form className="project-management-form" onSubmit={event => {
           event.preventDefault();
@@ -533,7 +549,7 @@ function App() {
         </Modal>
       )}
       {cloudOpen && (
-        <CloudProjects
+        <DeferredPanel><CloudProjects
           project={active}
           close={() => setCloudOpen(false)}
           onImport={(project) => {
@@ -541,20 +557,20 @@ function App() {
             setStore((current) => addProject(current, project));
             setCloudOpen(false);
           }}
-        />
+        /></DeferredPanel>
       )}
       {netboxOpen && (
         <Modal title={t("Échange NetBox")} close={() => setNetboxOpen(false)} wide>
-          <NetBoxExchange topology={active.topology} onImport={(topology) => {
+          <DeferredPanel><NetBoxExchange topology={active.topology} onImport={(topology) => {
             const project = importProject(exportProject({ id: crypto.randomUUID(), name: t("Projet importé NetBox"), topology: layoutTopology(topology) }));
             ensureVendors(project);
             setStore((current) => addProject(current, project));
             setNetboxOpen(false);
-          }}/>
+          }}/></DeferredPanel>
         </Modal>
       )}
       {reportOpen && (
-        <ReportDialog project={active} onSave={(dossier) => updateProject(active.id, { dossier })} close={() => setReportOpen(false)} />
+        <DeferredPanel><ReportDialog project={active} onSave={(dossier) => updateProject(active.id, { dossier })} close={() => setReportOpen(false)} /></DeferredPanel>
       )}
       <footer>
         <span>
@@ -1380,14 +1396,14 @@ function Workspace({
         </Modal>
       )}
       {confirmRemove && <Modal title={language === "fr" ? "Supprimer les équipements" : "Delete devices"} close={() => setConfirmRemove(false)}><div className="project-management-form"><p>{selectedIds.length} {language === "fr" ? "équipements sélectionnés. Les liaisons associées seront supprimées. Cette opération peut être annulée." : "selected devices. Their links will be removed. This operation can be undone."}</p><button className="danger" onClick={() => { save(removeCanvasSelection(ref.current, selectedIds)); setSelection([]); setSelectedId(null); setConfirmRemove(false); }}>{language === "fr" ? "Confirmer" : "Confirm"}</button></div></Modal>}
-      {panel === "device" && selected && <DeviceEditorDialog key={`${selected.id}-${initialPort ?? ""}`} topology={topology} id={selected.id} initialPort={initialPort} close={() => setPanel(null)} save={save}/>}
+      {panel === "device" && selected && <DeferredPanel><DeviceEditorDialog key={`${selected.id}-${initialPort ?? ""}`} topology={topology} id={selected.id} initialPort={initialPort} close={() => setPanel(null)} save={save}/></DeferredPanel>}
       {panel === "sites" && (
         <Modal title={t("Gestion multisite")} close={() => setPanel(null)} wide>
           <SiteManager topology={topology} change={save} />
         </Modal>
       )}
       {panel === "acceptance" && <Modal title={language === "fr" ? "Plan de recette et dépendances" : "Acceptance plan and dependencies"} close={() => setPanel(null)} wide><AcceptancePanel topology={topology} change={save} download={download}/></Modal>}
-      {panel === "productivity" && <Modal title={language === "fr" ? "Modèles et modifications groupées" : "Templates and batch changes"} close={() => setPanel(null)} wide><ProductivityPanel topology={topology} change={save} create={onCreateProject}/></Modal>}
+      {panel === "productivity" && <Modal title={language === "fr" ? "Modèles et modifications groupées" : "Templates and batch changes"} close={() => setPanel(null)} wide><DeferredPanel><ProductivityPanel topology={topology} change={save} create={onCreateProject}/></DeferredPanel></Modal>}
       {panel === "ipam" && (
         <Modal
           title={t("IPAM — inventaire des adresses IPv4")}
@@ -1417,18 +1433,18 @@ function Workspace({
           close={() => setPanel(null)}
           wide
         >
-          <SecurityCenter
+          <DeferredPanel><SecurityCenter
             initialTab={panel === "change" ? "verify" : "audit"}
             topology={topology}
             onUpdate={updateDeviceById}
             change={save}
             download={download}
-          />
+          /></DeferredPanel>
         </Modal>
       )}
       {panel === "diagrams" && (
         <Modal title={t("Schémas réseau L1 / L2 / L3")} close={() => setPanel(null)} wide>
-          <DiagramExport project={{ ...project, topology }}/>
+          <DeferredPanel><DiagramExport project={{ ...project, topology }}/></DeferredPanel>
         </Modal>
       )}
       {panel === "flow-policies" && (
@@ -1443,7 +1459,7 @@ function Workspace({
       )}
       {panel === "lab" && (
         <Modal title={t("Laboratoires et validation externe")} close={() => setPanel(null)} wide>
-          <LabExchange project={{ ...project, topology }}/>
+          <DeferredPanel><LabExchange project={{ ...project, topology }}/></DeferredPanel>
         </Modal>
       )}
       {panel === "inventory-export" && (
@@ -1458,10 +1474,10 @@ function Workspace({
       )}
       {panel === "learning" && (
         <Modal title={t("Exercices pratiques")} close={() => setPanel(null)} wide>
-          <LearningLabs project={{ ...project, topology }} onCreate={(exercise) => {
+          <DeferredPanel><LearningLabs project={{ ...project, topology }} onCreate={(exercise) => {
             setPanel(null);
             onCreateProject(exercise);
-          }}/>
+          }}/></DeferredPanel>
         </Modal>
       )}
       {panel === "guide" && (
@@ -1505,7 +1521,9 @@ function Workspace({
                 preparation={preparation}
                 topology={topology}
                 mode={qualificationMode}
+                project={{ ...project, topology }}
                 evidence={qualificationEvidence}
+                onEvidenceImport={setQualificationEvidence}
                 onMode={setQualificationMode}
                 onEvidence={(id, value) => setQualificationEvidence((current) => ({ ...current, [id]: value }))}
                 onClose={() => open(null)}

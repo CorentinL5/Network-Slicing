@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.14)
+# Network Studio v7 (0.7.15)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -106,6 +106,16 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Exercices VLAN/connectivité, DHCP et filtrage DMZ avec projets distincts, objectifs, contrôles logiques automatiques et corrections.
 - Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
 - Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
+
+### V0.7.15 — Qualification et bêta professionnelle
+
+- VPN IPv4 logique via réseaux WAN intermédiaires connectés ou statiques, avec contrôle du chemin retour et des pannes. Les chemins ambigus, NAT ou filtrage WAN intermédiaire non modélisés restent inconnus.
+- Aruba AOS-CX 10.13 et OmniSwitch AOS 8 : VLAN natifs et tagués, vérification de firmware. UniFi et Omada : guides enrichis de vérification, retour arrière et RADIUS.
+- Aperçu d'un équipement : recherche par commande, comparaison ordonnée avant/après, export complet. La comparaison est informative.
+- Comptes rendus technicien importables/exportables par révision, date, résultats positifs et négatifs, retour arrière. Le dossier contient les essais déclarés.
+- Bêta : formulaire de retour local et mesure du temps. En mode Paddle Sandbox, les nouvelles invitations et la supervision nécessitent un droit Pro vérifié côté serveur. Les installations bêta sans facturation gardent ces outils accessibles.
+- Chargement différé des éditeurs et outils avancés. Les ressources restent disponibles hors ligne après installation du cache.
+- Préproduction : contrôle des sauvegardes chiffrées et exercice de restauration dans un conteneur PostgreSQL jetable. Le matériel, le VPS et un audit indépendant restent à qualifier.
 
 ### V0.7.14 — Réseaux réutilisables, VPN et collaboration
 

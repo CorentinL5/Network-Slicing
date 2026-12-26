@@ -163,3 +163,8 @@ Invitation lists return at most 100 records. Each project permits at most
 The internal `GET /healthz` endpoint returns `{"status":"ok"}` without
 authentication. It checks process liveness only. Block this route at the public
 reverse proxy if it is reserved for container health checks.
+
+
+### V0.7.15 sandbox entitlements
+
+Authenticated `GET /entitlements` returns the sandbox state, collaboration and monitoring flags, and whether billing is disabled (beta). When sandbox billing is configured, the server checks the owner's current Pro state before creating an invitation or reading monitoring reports. Existing project access, invitation acceptance, revocation and exports remain available. No payment is enabled in the default deployment.

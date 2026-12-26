@@ -20,7 +20,7 @@ export function DeviceEditorDialog({ topology, id, initialPort, close, save }: {
   const dirty = JSON.stringify(draft) !== JSON.stringify(snapshotTopology(topology));
   function requestClose() { if (dirty) setConfirm("discard"); else close(); }
   return <Modal title={`${t("Configurer", "Configure")} ${node.data.hostname}`} close={requestClose} wide>
-    <DeviceEditor key={id} device={node.data} initialPort={initialPort} sites={sitesOf(draft)} siteId={siteFor(draft, node.data).id}
+    <DeviceEditor key={id} device={node.data} originalDevice={topology.nodes.find(item => item.id === id)?.data} initialPort={initialPort} sites={sitesOf(draft)} siteId={siteFor(draft, node.data).id}
       plan={draft.plan ?? []} occupied={draft.nodes.flatMap(item => [item.data.management?.address ?? "", ...item.data.ports.flatMap(port => [port.address, ...(port.subinterfaces ?? []).map(sub => sub.address)])])}
       connectedPorts={draft.edges.flatMap(edge => [...(edge.source === id && edge.sourceHandle ? [edge.sourceHandle] : []), ...(edge.target === id && edge.targetHandle ? [edge.targetHandle] : [])])}
       change={patch => setDraft(current => ({ ...current, nodes: current.nodes.map(item => item.id === id ? { ...item, data: { ...item.data, ...patch } } : item) }))}

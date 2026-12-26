@@ -171,6 +171,58 @@ export function hasDirectIpv4Adjacency(topology: Topology, sourceId: string, sou
       contains(source, target.address) && contains(target, source.address) && linkPath(topology, source, target));
   } catch { return false; }
 }
+/** Check both directions of an IPv4 underlay using connected and static routes.
+ * Transit is limited to plain routers. Dynamic routing, NAT, VRF and firewall
+ * transit require separate verification. The first egress must be the VPN WAN.
+ */
+export function hasRoutedVpnUnderlay(topology: Topology, sourceId: string, sourcePort: string, targetId: string, targetPort: string): boolean {
+  try {
+    if (hasDirectIpv4Adjacency(topology, sourceId, sourcePort, targetId, targetPort)) return true;
+    const all = endpoints(topology);
+    const source = all.find(e => e.node.id === sourceId && e.port.name === sourcePort && !e.tag && e.address);
+    const target = all.find(e => e.node.id === targetId && e.port.name === targetPort && !e.tag && e.address);
+    if (!source || !target || source.address === target.address) return false;
+    function direction(start: Endpoint, destination: Endpoint): boolean {
+      let current = start;
+      const visited = new Set<string>();
+      while (current.node.id !== destination.node.id) {
+        if (visited.has(current.node.id)) return false;
+        visited.add(current.node.id);
+        const device = current.node.data;
+        if (current.port.vrf || current.port.aclIn || device.bgp || device.ospf || device.nat || device.firewall?.sdwan || device.bundles?.length) return false;
+        if (current !== start && (device.kind !== "router" || device.nat || device.bgp || device.ospf || device.vrrp?.length || device.bundles?.length)) return false;
+        const interfaces = all.filter(e => e.node.id === current.node.id && e.address && !e.port.vrf);
+        const connected = interfaces.filter(e => contains(e, destination.address)).sort((a, b) => b.prefix - a.prefix);
+        const routes = (device.routes ?? []).filter(r => !r.vrf && contains({ address: r.network, prefix: r.prefix }, destination.address))
+          .sort((a, b) => b.prefix - a.prefix || (a.distance ?? (device.vendor === "fortinet" ? 10 : 1)) - (b.distance ?? (device.vendor === "fortinet" ? 10 : 1)));
+        const route = routes[0];
+        let outgoing: Endpoint | undefined;
+        let nextAddress: string;
+        if (connected.length && (!route || connected[0].prefix >= route.prefix)) {
+          if (connected.filter(e => e.prefix === connected[0].prefix).length !== 1) return false;
+          outgoing = connected[0];
+          nextAddress = destination.address;
+        } else {
+          if (!route) return false;
+          const distance = (r: typeof route) => r.distance ?? (device.vendor === "fortinet" ? 10 : 1);
+          if (routes.some(r => r.prefix === route.prefix && distance(r) === distance(route) && r.nextHop !== route.nextHop)) return false;
+          const candidates = interfaces.filter(e => contains(e, route.nextHop)).sort((a, b) => b.prefix - a.prefix);
+          if (!candidates.length || candidates.filter(e => e.prefix === candidates[0].prefix).length !== 1) return false;
+          outgoing = candidates[0];
+          nextAddress = route.nextHop;
+        }
+        if ((current === start && outgoing !== start) || outgoing.port.aclIn || outgoing.port.natRole) return false;
+        const neighbors = all.filter(e => e.node.id !== current.node.id && e.address === nextAddress &&
+          e.prefix === outgoing!.prefix && contains(outgoing!, e.address) && contains(e, outgoing!.address) && linkPath(topology, outgoing!, e));
+        if (neighbors.length !== 1 || neighbors[0].port.aclIn || neighbors[0].port.natRole) return false;
+        current = neighbors[0];
+      }
+      return endpointKey(current) === endpointKey(destination);
+    }
+    return direction(source, target) && direction(target, source);
+  } catch { return false; }
+}
+
 function resolveEndpoints(topology: Topology): Endpoint[] {
   const list = endpoints(topology);
   const used = new Set(list.map((e) => e.address).filter(Boolean));
@@ -681,7 +733,7 @@ function walk(
         if (peers.length !== 1) return failure("Pair VPN réciproque absent ou ambigu.", "unknown");
         const remote = peers[0];
         if (!remote.remote.traffic) return failure("Profil de trafic du pair VPN non déclaré.", "unknown");
-        if (!hasDirectIpv4Adjacency(topology, current.node.id, tunnel.interface, remote.node.id, remote.remote.interface))
+        if (!hasRoutedVpnUnderlay(topology, current.node.id, tunnel.interface, remote.node.id, remote.remote.interface))
           return failure(tunnel.traffic.blackhole ? "Sous-réseau direct VPN indisponible, route de rejet active." : "Sous-réseau direct VPN indisponible. Une autre route peut être utilisée.", tunnel.traffic.blackhole ? "blocked" : "unknown");
         const virtual = (node: NetworkNode, port: Port, name: string, address: string): Endpoint => ({
           node, port: { ...port, name, aclIn: undefined, natRole: undefined }, tag: 0, address, prefix: 32,

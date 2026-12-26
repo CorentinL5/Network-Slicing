@@ -349,6 +349,11 @@ export function createCloudClient(
         throw new Error("Liste des agents invalide.");
       return value as { agentId: string; collectedAt: string }[];
     },
+    async entitlements() {
+      const value = await request("/entitlements", "GET");
+      if (!isRecord(value) || value.environment !== "sandbox" || !["free", "pending", "pro", "restricted"].includes(String(value.state)) || typeof value.collaboration !== "boolean" || typeof value.monitoring !== "boolean" || typeof value.beta !== "boolean") throw new Error("Invalid entitlements");
+      return { state: value.state as CloudBillingStatus["state"], collaboration: value.collaboration, monitoring: value.monitoring, beta: value.beta };
+    },
     async billingStatus(): Promise<CloudBillingStatus> {
       const value = await request("/billing/status", "GET");
       if (

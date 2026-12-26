@@ -28,6 +28,7 @@ const technologySections: Record<DeviceTechnology, SettingsSection> = {
 
 export function DeviceEditor({
   device,
+  originalDevice,
   sites,
   siteId,
   plan,
@@ -43,6 +44,7 @@ export function DeviceEditor({
   initialTechnology,
 }: {
   device: Device;
+  originalDevice?: Device;
   sites: Site[];
   siteId: string;
   plan: PlannedSubnet[];
@@ -191,7 +193,7 @@ export function DeviceEditor({
         section={mode === "advanced" ? "all" : tab}
       />}
       {show("general") && <button className="danger full" onClick={onRemove}><Trash2 size={16}/>{t("Supprimer l’équipement")}</button>}
-      {tab === "preview" && <DeviceQuickPreview device={device} />}
+      {tab === "preview" && <DeviceQuickPreview device={device} originalDevice={originalDevice} />}
       {tab === "guide" && <TechnologyGuide device={device} />}
       {tab === "verify" && (
         <>

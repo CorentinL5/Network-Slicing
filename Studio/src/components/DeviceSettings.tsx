@@ -455,7 +455,7 @@ export function DeviceSettings({
                 />
               )}
               {port.mode === "trunk" &&
-                ["cisco", "unifi", "omada"].includes(device.vendor) && (
+                ["cisco", "unifi", "omada", "aruba", "alcatel"].includes(device.vendor) && (
                   <label>{t("VLAN natif (trafic non marqué)")}<select
                       value={port.nativeVlan ?? 1}
                       onChange={(e) =>

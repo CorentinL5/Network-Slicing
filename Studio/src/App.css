@@ -1723,3 +1723,5 @@ th {
   .quick-switch-layout[data-view="form"] .quick-preview,
   .quick-switch-layout[data-view="preview"] .quick-switch-form { display: none; }
 }
+
+.deferred-panel { position: fixed; z-index: 100; inset: auto 1rem 1rem; margin-inline: auto; width: fit-content; padding: 0.8rem 1.2rem; background: var(--surface, #fff); color: var(--text, #222); border: 1px solid var(--border, #b9b9b9); border-radius: 0.5rem; box-shadow: 0 4px 16px #0002; }

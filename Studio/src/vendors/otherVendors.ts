@@ -26,6 +26,8 @@ function validateDevice(device: Device, vendor: string, kind: DeviceKind) {
   ensureAdvancedSupport(device);
   if (device.vendor !== vendor || device.kind !== kind)
     throw new Error("Profil d’équipement incompatible.");
+  if (device.firmware && ((vendor === "aruba" && !/^10\.13(?:\.\d+)*$/.test(device.firmware)) || (vendor === "alcatel" && !/^8(?:\.\d+)*$/.test(device.firmware))))
+    throw new Error("Version hors du profil ciblé : Aruba AOS-CX 10.13 ou OmniSwitch AOS 8.");
   if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(device.hostname))
     throw new Error("Nom d’équipement invalide.");
   if (
@@ -174,7 +176,12 @@ export const arubaAdapter = switchAdapter(
     for (const port of device.ports) {
       lines.push(`interface ${port.name}`, " no routing");
       if (port.mode === "access") lines.push(` vlan access ${port.vlan}`);
-      else lines.push(` vlan trunk allowed ${trunkVlans(port, ids).join(",")}`);
+      else {
+        const members = trunkVlans(port, ids);
+        const native = port.nativeVlan ?? 1;
+        if (!members.includes(native)) throw new Error(`${port.name} : le VLAN natif doit être autorisé.`);
+        lines.push(` vlan trunk native ${native}`, ` vlan trunk allowed ${members.join(",")}`);
+      }
       lines.push(port.enabled ? " no shutdown" : " shutdown", " exit");
     }
     return [...lines, "end", "write memory"];
@@ -218,14 +225,11 @@ export const alcatelAdapter = switchAdapter(
         lines.push(`vlan ${port.vlan} members port ${port.name} untagged`);
       else {
         const members = trunkVlans(port, ids);
-        if (!members.includes(1))
-          throw new Error(
-            `${port.name} : ce profil OmniSwitch exige le VLAN natif 1.`,
-          );
-        for (const id of members) {
-          lines.push(
-            `vlan ${id} members port ${port.name} ${id === 1 ? "untagged" : "tagged"}`,
-          );
+        const native = port.nativeVlan ?? 1;
+        if (!members.includes(native)) throw new Error(`${port.name} : le VLAN natif doit être autorisé.`);
+        lines.push(`vlan ${native} members port ${port.name} untagged`);
+        for (const id of members.filter(id => id !== native)) {
+          lines.push(`vlan ${id} members port ${port.name} tagged`);
         }
       }
       lines.push(
@@ -278,6 +282,8 @@ function controllerAdapter(
           `- ${port.name} — ${port.enabled ? "activé" : "désactivé"}, ${vlan}.`,
         );
       }
+      lines.push("", "## Vérification et retour arrière", "", "1. Exporter la configuration du contrôleur et noter les profils actuels avant toute modification.", "2. Vérifier la connexion du contrôleur et le VLAN de gestion avant de modifier un uplink.", "3. Vérifier le VLAN reçu par un client sur chaque port actif et la connectivité vers sa passerelle.", "4. En cas d’échec, restaurer le profil précédent depuis un accès de gestion disponible.");
+      lines.push("", id === "unifi" ? "Référence : https://help.ui.com/hc/en-us/articles/26136855808919-Switch-Port-VLAN-Assignment-Trunk-Access-Ports" : "Référence : https://www.tp-link.com/us/user-guides/omada-sdn-software-controller/chapter-6-configure-and-monitor-omada-managed-devices.html");
       return lines;
     },
     "md",
@@ -359,6 +365,8 @@ function controllerAdapter(
           `- Créer le SSID ${ssid.name}, affecter le VLAN ${ssid.vlan}, choisir ${security.toUpperCase()} selon les possibilités du modèle. ${security.endsWith("enterprise") ? `Configurer un profil RADIUS vers ${ssid.radius}, UDP 1812/1813, saisir le secret partagé directement dans le contrôleur et configurer les certificats EAP adaptés.` : "Saisir une phrase secrète forte directement dans le contrôleur."}${ssid.guest ? " Activer l’isolation des clients invités et limiter leur accès au LAN dans le pare-feu." : ""}`,
         );
       }
+      lines.push("", "## Vérification et retour arrière", "", "1. Vérifier que le point d’accès reste connecté au contrôleur après la modification.", "2. Connecter un client à chaque SSID et vérifier son adresse DHCP, sa passerelle et les restrictions prévues.", "3. Pour WPA Enterprise, vérifier l’authentification avec un compte de test et la validation du certificat RADIUS.", "4. Si nécessaire, restaurer les anciens paramètres du SSID et du port uplink depuis un accès de gestion.");
+      lines.push(id === "unifi" ? "Référence : https://help.ui.com/hc/en-us/articles/32065480092951-UniFi-WiFi-SSID-and-AP-Settings-Overview" : "Référence : https://www.tp-link.com/us/user-guides/omada-sdn-software-controller/chapter-4-configure-the-network-with-omada-sdn-controller.html");
       return {
         filename: `${device.hostname}.md`,
         text: lines.join("\n") + "\n",

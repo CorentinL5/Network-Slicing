@@ -2,12 +2,15 @@ import { useMemo, useState } from "react";
 import { Copy, Download } from "lucide-react";
 import { useLanguage } from "../i18n/Language";
 import type { Device } from "../network/model";
+import { compareDeviceConfiguration, searchConfiguration } from "../network/configurationCompare";
 import { buildDeviceQuickPreview } from "../network/deviceQuickPreview";
 
-export function DeviceQuickPreview({ device }: { device: Device }) {
+export function DeviceQuickPreview({ device, originalDevice }: { device: Device; originalDevice?: Device }) {
   const { language } = useLanguage();
   const en = language === "en";
   const [notice, setNotice] = useState("");
+  const [query, setQuery] = useState("");
+  const [showChanges, setShowChanges] = useState(false);
   const preview = useMemo(() => {
     try {
       return buildDeviceQuickPreview(device);
@@ -16,6 +19,11 @@ export function DeviceQuickPreview({ device }: { device: Device }) {
     }
   }, [device]);
   const config = preview?.configuration;
+  const changes = useMemo(() => {
+    if (!showChanges || !originalDevice) return undefined;
+    try { return compareDeviceConfiguration(originalDevice, device); } catch { return undefined; }
+  }, [device, originalDevice, showChanges]);
+  const matches = config ? searchConfiguration(config.text, query) : [];
   async function copy() {
     if (!config) return;
     try {
@@ -58,7 +66,13 @@ export function DeviceQuickPreview({ device }: { device: Device }) {
           <button onClick={download}><Download size={16} />{en ? "Download" : "Télécharger"}</button>
         </div>
         <p role="status">{notice}</p>
-        <pre className="verification-output" style={{ maxHeight: 360, overflow: "auto" }}>{config.text}</pre>
+        <label>{en ? "Find a command" : "Rechercher une commande"}<input value={query} onChange={event => setQuery(event.target.value)} maxLength={120} /></label>
+        {query.trim() && <p role="status">{matches.length} {en ? "matching lines" : "lignes correspondantes"}</p>}
+        <pre className="verification-output" style={{ maxHeight: 360, overflow: "auto" }}>{query.trim() ? matches.map(match => `${match.line}: ${match.text}`).join("\n") : config.text}</pre>
+        {originalDevice && <><label className="check"><input type="checkbox" checked={showChanges} onChange={event => setShowChanges(event.target.checked)}/>{en ? "Compare with saved configuration" : "Comparer avec la configuration enregistrée"}</label>
+          {showChanges && <><p className="muted">{en ? "Generated text comparison. Review dependency and command order before making changes." : "Comparaison des textes générés. Vérifiez les dépendances et l’ordre des commandes avant toute intervention."}</p>
+          {changes ? changes.length ? <pre className="verification-output" style={{ maxHeight: 280, overflow: "auto" }}>{changes.map((line, index) => <span key={index} className={line.kind === "added" ? "config-added" : "config-removed"}>{line.kind === "added" ? "+" : "−"} {line.line}: {line.text}{"\n"}</span>)}</pre> : <p>{en ? "No changes" : "Aucune modification"}</p> : <p>{en ? "Comparison unavailable" : "Comparaison indisponible"}</p>}</>}
+        </>}
         {config.instructions && <p>{config.instructions}</p>}
         <strong>{en ? "Verification after installation" : "Vérification après installation"}</strong>
         <pre className="verification-output">{preview?.checks.join("\n")}</pre>

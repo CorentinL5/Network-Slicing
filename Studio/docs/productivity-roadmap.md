@@ -47,6 +47,16 @@ Comparer la durée et les erreurs sur un même scénario (switch VLAN/trunk, rou
 5. Tester Paddle Sandbox, les droits Pro côté serveur et le parcours d'inscription. Valider le prix avec les utilisateurs pilotes avant facturation réelle.
 6. Améliorer le chargement mobile en séparant les modules de génération, PDF et cloud ; vérifier accessibilité, clavier, thèmes et écrans étroits.
 
+## V0.7.16 — Mise en service et qualité industrielle
+
+1. Créer une matrice de qualification par modèle et firmware, exécuter des scénarios réels Cisco, FortiGate, MikroTik, Aruba et OmniSwitch. Conserver les preuves d'essai et les configurations de référence.
+2. Étendre le simulateur aux tunnels redondants, NAT/PAT simultané, routeurs WAN avec ACL, basculement SLA mesuré et chemins asymétriques documentés.
+3. Ajouter des modifications ciblées et retours arrière indépendamment validés pour trunk, VLAN, OSPF, DHCP, NAT et politiques à partir d'une configuration de référence.
+4. Développer une vue dédiée aux clients, aux révisions et aux approbations, avec distinction des droits d'accès et export complet. Tester restauration et récupération de comptes.
+5. Préproduction autorisée : VPS Linux, DNS, certificats, alertes de disponibilité et sauvegardes hors site. Audit indépendant dans un environnement isolé et correction des constats avant ouverture publique.
+6. Bêta pilote mesurée : observer au moins un scénario simple et un multisite par profil. Tester Paddle Sandbox, achats, renouvellements, annulations, erreurs et droits Pro. Fixer la tarification après les retours.
+7. Mesurer le chargement mobile réel, le temps d'interaction, les parcours clavier et l'accessibilité. Réduire les dépendances chargées au démarrage.
+
 ## Sécurité
 
 Pas de connexion directe aux équipements. Les scripts sont des propositions contrôlées par profil et version. Une mise à jour réelle requiert une configuration observée, une sauvegarde et un accès de récupération; aucun mot de passe n'est sauvegardé dans les modèles. Les commandes de retour arrière doivent correspondre à un état connu.

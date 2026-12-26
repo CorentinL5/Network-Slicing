@@ -124,7 +124,8 @@ const declarations: Record<
     switch: {
       output: "cli",
       features: switchFeatures,
-      note: "AOS-CX générique, huit ports de laboratoire.",
+      note: "AOS-CX 10.13, ports L2 avec VLAN natif et liste explicite des VLAN autorisés.",
+      firmwarePattern: /^10\.13(?:\.\d+)*$/,
     },
   },
   juniper: {
@@ -138,7 +139,8 @@ const declarations: Record<
     switch: {
       output: "cli",
       features: switchFeatures,
-      note: "OmniSwitch AOS 8 générique. Le trunk exige le VLAN natif 1.",
+      note: "OmniSwitch AOS 8, ports L2 avec VLAN natif et VLAN marqués.",
+      firmwarePattern: /^8(?:\.\d+)*$/,
     },
   },
   mikrotik: {
@@ -289,7 +291,7 @@ export function assessDeviceCompatibility(
     return {
       status: "unsupported",
       versionStatus,
-      messages: [device.vendor === "fortinet" ? "Le générateur FortiGate cible FortiOS 7.4." : "Le générateur cible RouterOS 7 stable."],
+      messages: [device.vendor === "fortinet" ? "Le générateur FortiGate cible FortiOS 7.4." : device.vendor === "aruba" ? "Le générateur Aruba cible AOS-CX 10.13." : device.vendor === "alcatel" ? "Le générateur OmniSwitch cible AOS 8." : "Le générateur cible RouterOS 7 stable."],
     };
   }
   if (profile?.declaredProfile) {
