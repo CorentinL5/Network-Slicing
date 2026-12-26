@@ -12,6 +12,7 @@ export const capabilityLabels: Record<Capability, string> = {
   nat: "NAT", stp: "STP", lag: "Agrégation de liens", ipv6: "IPv6", bgp: "BGP",
   vrrp: "VRRP", wifi: "Wi-Fi", firewall: "Pare-feu", vpn: "VPN", dns: "DNS",
   ad: "Active Directory", radius: "RADIUS", ntp: "NTP", snmp: "SNMPv3", syslog: "Syslog",
+  vrf: "VRF Lite", sdwan: "SD-WAN", dhcpv6: "DHCPv6 / RA",
 };
 
 export type QualificationMode = "lab" | "intervention";
@@ -49,6 +50,9 @@ function requestedCapabilities(device: Device): Capability[] {
     wifi: Boolean(device.ssids?.length),
     firewall: Boolean(firewall?.objects.length || firewall?.policies.length || firewall?.vips.length),
     vpn: Boolean(firewall?.vpn.length),
+    vrf: Boolean(device.routes?.some(route => route.vrf) || enabled.some(port => port.vrf)),
+    sdwan: Boolean(firewall?.sdwan),
+    dhcpv6: enabled.some(port => Boolean(port.ipv6Advertisement)),
     dns: Boolean(services?.dns),
     ad: Boolean(services?.ad),
     radius: Boolean(services?.radius),

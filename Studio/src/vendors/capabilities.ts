@@ -19,6 +19,9 @@ export type Capability =
   | "wifi"
   | "firewall"
   | "vpn"
+  | "vrf"
+  | "sdwan"
+  | "dhcpv6"
   | "dns"
   | "ad"
   | "radius"
@@ -101,6 +104,8 @@ const declarations: Record<
         acl: "generated",
         nat: "generated",
         ipv6: "generated",
+        dhcpv6: "generated",
+        vrf: "generated",
         bgp: "generated",
         vrrp: "generated",
         ntp: "generated",
@@ -154,6 +159,7 @@ const declarations: Record<
         firewall: "generated",
         nat: "generated",
         vpn: "guided",
+        sdwan: "guided",
         ntp: "generated",
         syslog: "generated",
         snmp: "guided",

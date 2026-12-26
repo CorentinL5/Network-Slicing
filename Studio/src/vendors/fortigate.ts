@@ -12,6 +12,7 @@ import {
   validateHost,
   validateNetwork,
   validIdentifier,
+  ensureAdvancedSupport,
 } from "../network/validation.ts";
 
 const services = new Set([
@@ -65,6 +66,32 @@ export const fortigateSdwanProcedure = [
   "Contrôlez les SLA et la route active. Pendant une fenêtre de maintenance, simulez la perte de chaque lien, vérifiez la continuité et le retour au lien prévu. Le basculement peut interrompre les sessions existantes.",
 ];
 
+/** Validate a planned SD-WAN migration without changing physical policies or routes. */
+export function validateFortigateSdwan(device: Device) {
+  const plan = device.firewall?.sdwan;
+  if (!plan) return;
+  if (plan.members.length < 2) throw new Error("SD-WAN : ajoutez au moins deux interfaces WAN.");
+  unique(plan.members.map(member => member.interface), "Interfaces SD-WAN");
+  if (new Set(plan.members.map(member => member.priority)).size !== plan.members.length)
+    throw new Error("SD-WAN : attribuez une priorité distincte à chaque membre.");
+  for (const member of plan.members) {
+    const port = device.ports.find(p => p.name === member.interface);
+    if (!port?.enabled || !port.address || port.zone !== "wan")
+      throw new Error(`SD-WAN : interface WAN active requise pour ${member.interface}.`);
+    validateHost(ip(member.gateway), port.prefix);
+    if (!contains(port, member.gateway) || member.gateway === port.address)
+      throw new Error(`SD-WAN : passerelle hors du réseau de ${member.interface} ou identique à son adresse.`);
+    if (!Number.isInteger(member.priority) || member.priority < 1 || member.priority > 255)
+      throw new Error("SD-WAN : la priorité doit être comprise entre 1 et 255.");
+  }
+  vpnEndpoint(plan.probeTarget);
+  if (device.ports.some(port => port.address === plan.probeTarget))
+    throw new Error("SD-WAN : la cible de contrôle doit être distante.");
+  if (!Number.isInteger(plan.latencyMs) || plan.latencyMs < 1 || plan.latencyMs > 60000 ||
+      !Number.isInteger(plan.lossPercent) || plan.lossPercent < 0 || plan.lossPercent > 100)
+    throw new Error("SD-WAN : seuil de latence ou de perte invalide.");
+}
+
 export const fortigateAdapter: VendorAdapter = {
   id: "fortinet",
   name: "Fortinet FortiGate / FortiOS 7.4",
@@ -90,6 +117,7 @@ export const fortigateAdapter: VendorAdapter = {
     };
   },
   generate(device: Device) {
+    ensureAdvancedSupport(device);
     if (device.vendor !== "fortinet" || device.kind !== "firewall")
       throw new Error("Profil FortiGate invalide.");
     requireName(device.hostname);
@@ -126,6 +154,7 @@ export const fortigateAdapter: VendorAdapter = {
       if (!portNames.has(name)) throw new Error(`Interface inconnue : ${name}`);
       return requireName(name);
     };
+    validateFortigateSdwan(device);
     const lines = [
       "# FortiOS 7.4 : vérifier sur un équipement de test avant application.",
       "config system global",
@@ -457,9 +486,25 @@ export const fortigateAdapter: VendorAdapter = {
     let instructions =
       "FortiOS 7.4. Utilisez une configuration de test sauvegardée. Les zones sont des étiquettes de conception : les règles utilisent les interfaces physiques. Les règles suivent l’ordre indiqué. Vérifiez les ID et l’ordre des règles sur un équipement existant. Les règles de refus finales couvrent les paires de ports actifs. Pour chaque VPN, créez un tunnel IPsec site à site dans le GUI avec les réseaux indiqués, une clé partagée saisie localement et des paramètres IKE compatibles avec le pair. Ajoutez les routes et règles du tunnel après sa création. Documentation : https://docs.fortinet.com/document/fortigate/7.4.0/cli-reference/59620/config-system-dhcp-server";
     for (const vpn of device.firewall?.vpn ?? [])
-      instructions += `\n\nVPN ${vpn.name} — WAN ${vpn.interface}, pair ${vpn.remoteGateway}, site A ${vpn.localNetwork}/${vpn.localPrefix}, site B ${vpn.remoteNetwork}/${vpn.remotePrefix}.\n` + fortigateVpnProcedure.map((step, i) => `${i + 1}. ${step}`).join("\n") + "\nDocumentation : https://docs.fortinet.com/document/fortigate/7.4.10/administration-guide/913287/basic-site-to-site-vpn-with-pre-shared-key";
+      instructions += `\n\nVPN ${vpn.name} — WAN ${vpn.interface}, pair ${vpn.remoteGateway}, site A ${vpn.localNetwork}/${vpn.localPrefix}, site B ${vpn.remoteNetwork}/${vpn.remotePrefix}.\n` +
+        `Site A : sélecteur local ${vpn.localNetwork}/${vpn.localPrefix}, distant ${vpn.remoteNetwork}/${vpn.remotePrefix}.\n` +
+        `Site B : sélecteur local ${vpn.remoteNetwork}/${vpn.remotePrefix}, distant ${vpn.localNetwork}/${vpn.localPrefix}. Utilisez l’adresse WAN joignable du site A comme pair.\n` +
+        `Sur chaque site, créez une route vers le réseau distant via le tunnel et une route Blackhole de distance 200 pour le même réseau. Vérifiez les distances des routes existantes.\n` +
+        fortigateVpnProcedure.map((step, i) => `${i + 1}. ${step}`).join("\n") + "\nDocumentation : https://docs.fortinet.com/document/fortigate/7.4.10/administration-guide/913287/basic-site-to-site-vpn-with-pre-shared-key";
     const wans = device.ports.filter(p => p.enabled && p.address && p.zone === "wan");
-    if (wans.length >= 2) {
+    const sdwan = device.firewall?.sdwan;
+    if (sdwan) {
+      const members = [...sdwan.members].sort((a, b) => a.priority - b.priority);
+      const notice = "SD-WAN : migration manuelle requise. Le script décrit les interfaces, routes et règles physiques avant migration. Vérifiez-le avant application.";
+      const memberList = members.map(m => `${m.interface} · passerelle ${m.gateway} · priorité ${m.priority}`).join("\n");
+      const routeList = (device.routes ?? []).filter(r => members.some(m => m.gateway === r.nextHop))
+        .map(r => `${r.network}/${r.prefix} via ${r.nextHop}`).join(", ") || "aucune route statique identifiée";
+      const policyList = (device.firewall?.policies ?? []).filter(p => members.some(m => m.interface === p.from || m.interface === p.to))
+        .map(p => p.name).join(", ") || "aucune règle identifiée";
+      const details = `Membres par priorité croissante :\n${memberList}\nContrôle ICMP ${sdwan.probeTarget} · latence maximale ${sdwan.latencyMs} ms · perte maximale ${sdwan.lossPercent} %.\nRoutes physiques à examiner : ${routeList}.\nRègles physiques à examiner : ${policyList}.`;
+      lines.push(`# ${notice}`, ...details.split("\n").map(line => `# ${line}`));
+      instructions += `\n\n${notice}\n${details}\n` + fortigateSdwanProcedure.map((step, i) => `${i + 1}. ${step}`).join("\n") + "\nDocumentation : https://docs.fortinet.com/document/fortigate/7.4.3/administration-guide/723056/link-monitoring-and-failover";
+    } else if (wans.length >= 2) {
       const notice = `SD-WAN manuel (${wans.map(p => p.name).join(", ")}) : le script conserve les routes et règles physiques. Adaptez-les avant toute migration vers SD-WAN.`;
       lines.push(`# ${notice}`, ...fortigateSdwanProcedure.map((step, i) => `# SD-WAN ${i + 1}. ${step}`));
       instructions += `\n\n${notice}\n` + fortigateSdwanProcedure.map((step, i) => `${i + 1}. ${step}`).join("\n") + "\nDocumentation : https://docs.fortinet.com/document/fortigate/7.4.3/administration-guide/723056/link-monitoring-and-failover";

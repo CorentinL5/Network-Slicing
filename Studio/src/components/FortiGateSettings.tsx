@@ -272,10 +272,34 @@ export function FortiGateSettings({
         {fw.vpn.map(v => <p key={v.name}>{v.name} · {v.interface} · {v.remoteGateway || "?"} · {v.localNetwork}/{v.localPrefix} ↔ {v.remoteNetwork || "?"}/{v.remotePrefix}</p>)}
         <ol>{fortigateVpnProcedure.map((step, i) => <li key={i}>{t(step)}</li>)}</ol>
       </details>}
-      {wans.length >= 2 && <details className="settings-section">
+      {(wans.length >= 2 || fw.sdwan) && <details className="settings-section">
         <summary>{t("Guide SD-WAN multi-WAN")}</summary>
         <p>{wans.map(p => `${p.name} (${p.address}/${p.prefix})`).join(" · ")}</p>
         <p>{t("Le script conserve les routes et règles physiques. Adaptez-les avant la migration vers SD-WAN.")}</p>
+        <label className="check">
+          <input type="checkbox" checked={!!fw.sdwan} onChange={event => set("sdwan", event.target.checked ? {
+            members: wans.slice(0, 2).map((port, index) => ({ interface: port.name, gateway: "", priority: index + 1 })),
+            probeTarget: "", latencyMs: 150, lossPercent: 5,
+          } : undefined)} />
+          {t("Préparer un plan SD-WAN")}
+        </label>
+        {fw.sdwan && <>
+          <Section title="Membres SD-WAN" items={fw.sdwan.members}
+            change={members => set("sdwan", { ...fw.sdwan!, members })}
+            create={() => ({ interface: wans.find(p => !fw.sdwan!.members.some(m => m.interface === p.name))?.name ?? "", gateway: "", priority: fw.sdwan!.members.length + 1 })}
+            fields={[
+              { key: "interface", label: "Interface WAN", options: wans.map(p => p.name) },
+              { key: "gateway", label: "Passerelle WAN" },
+              { key: "priority", label: "Priorité", number: true },
+            ]} />
+          <label>{t("Cible de contrôle ICMP")}<input value={fw.sdwan.probeTarget}
+            onChange={event => set("sdwan", { ...fw.sdwan!, probeTarget: event.target.value })} /></label>
+          <label>{t("Latence maximale (ms)")}<input type="number" min={1} max={60000} value={fw.sdwan.latencyMs}
+            onChange={event => set("sdwan", { ...fw.sdwan!, latencyMs: Number(event.target.value) })} /></label>
+          <label>{t("Perte maximale (%)")}<input type="number" min={0} max={100} value={fw.sdwan.lossPercent}
+            onChange={event => set("sdwan", { ...fw.sdwan!, lossPercent: Number(event.target.value) })} /></label>
+          <p>{t("La priorité la plus faible est préférée. Vérifiez la cible depuis chaque lien.")}</p>
+        </>}
         <ol>{fortigateSdwanProcedure.map((step, i) => <li key={i}>{t(step)}</li>)}</ol>
       </details>}
       <details className="settings-section">

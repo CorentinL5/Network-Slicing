@@ -17,6 +17,7 @@ export function resizeTopologyDevice(topology: Topology, id: string, count: numb
     ...(device.firewall?.vips ?? []).map(vip => vip.interface),
     ...(device.firewall?.vpn ?? []).map(vpn => vpn.interface),
     ...(device.firewall?.relays ?? []).map(relay => relay.interface),
+    ...(device.firewall?.sdwan?.members ?? []).map(member => member.interface),
   ]);
   for (const port of removed) {
     const wired = topology.edges.some(edge =>
@@ -28,7 +29,7 @@ export function resizeTopologyDevice(topology: Topology, id: string, count: numb
     const configured = device.vendor !== "generic-unmanaged" && (port.enabled || port.address || port.ipv6 ||
       port.gateway || port.dhcp || port.dhcpRelay || port.vlan !== 1 || port.mode === "trunk" ||
       !!port.subinterfaces?.length || port.nativeVlan !== undefined || port.ospfArea !== undefined ||
-      port.natRole || port.aclIn || port.portfast || port.zone ||
+      port.natRole || port.aclIn || port.portfast || port.zone || port.vrf || port.ipv6Advertisement ||
       !["", "1"].includes(port.allowedVlans));
     if (configured) throw new Error(`${port.name} : désactivez et effacez ses paramètres avant de le retirer.`);
   }

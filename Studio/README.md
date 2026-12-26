@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.10)
+# Network Studio v7 (0.7.11)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -107,12 +107,21 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
 - Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
 
+### V0.7.11 — Routage, segmentation et préparation WAN
+
+- Cisco IOS XE : VRF Lite sur interfaces physiques IPv4 et routes statiques dédiées. Les réseaux qui se chevauchent, la redistribution et le routage dynamique dans les VRF restent hors périmètre.
+- Cisco IOS XE : annonces IPv6, SLAAC, DHCPv6 sans état et avec état sur interface physique /64. La simulation IPv6 utilise toujours des adresses statiques.
+- Relais DHCP IPv4 Cisco : estimation de bail avec vérification logique du chemin vers le serveur et du retour. Les configurations de relais FortiGate restent générées, leur échange DHCP est à vérifier en laboratoire.
+- Simulation IPv4 : eBGP limité à deux routeurs Cisco directement connectés et à leurs réseaux annoncés, NAT source ICMP simple, trajet retour et décisions de routage. Les ports de transport NAT, VIP, VPN, SD-WAN et la convergence des protocoles exigent des tests séparés.
+- FortiGate 7.4 : préparation guidée SD-WAN avec membres, passerelles, priorités et seuils SLA. Le dossier identifie les routes et politiques à migrer. Le VPN IPsec inclut la procédure bilatérale et les contrôles de fuite de trafic lors d'une panne.
+- Les nouvelles fonctions apparaissent dans la qualification, les commandes de contrôle et les fenêtres de configuration existantes. Les tests logiciels ne constituent pas une qualification sur matériel cible.
+
 ### V7 — Conception internationale et interopérabilité
 
 - Interface avec sélecteur français/anglais, assistant, éditeur et guides pédagogiques traduits. Certains diagnostics dynamiques et documents techniques restent dans leur langue d’origine.
 - Application web installable, avec cache hors connexion après chargement du studio. Les services externes (CVE et cloud) exigent une connexion.
 - Profils de commutation L2 Huawei VRP et H3C Comware, en plus des constructeurs existants.
-- IPv6 : calcul de sous-réseaux /64, inventaire, adresses statiques, détection des doublons et simulation de chemin local par VLAN. Le routage statique Cisco est disponible depuis la V0.7.10. RA et DHCPv6 restent à développer.
+- IPv6 : calcul de sous-réseaux /64, inventaire, adresses statiques, détection des doublons et simulation de chemin local par VLAN. Le routage statique Cisco est disponible depuis la V0.7.10.
 - Matrice des ACL et des règles FortiGate, création guidée de règles IPv4 ciblées avec contrôle de recouvrement, CSV.
 - Schémas L1/L2/L3 avec filtres par site et export SVG, PNG et PDF paysage A4/A3. La vue L3 inclut les liens intersites logiques.
 - Nomenclature des équipements, racks, accessoires et câbles déclarés, estimation budgétaire à prix saisis et CSV.

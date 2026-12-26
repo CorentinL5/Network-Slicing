@@ -111,11 +111,11 @@ export function prepareDeployment(topology: Topology) {
     try {
       if (compatibility.status === "unsupported")
         throw new Error(compatibility.messages.join(" "));
+      ensureAdvancedSupport(data);
       if (data.kind === "pc") configuration = clientConfig(data);
       else {
         const adapter = vendors[data.vendor];
         if (!adapter) throw new Error("Profil constructeur inconnu.");
-        ensureAdvancedSupport(data);
         configuration = adapter.generate(data);
       }
     } catch (e) {

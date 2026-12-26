@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ciscoAdapter } from "../src/vendors/cisco.ts";
+import { vendors } from "../src/vendors/index.ts";
 import {
   diagnose,
   listDhcpLeases,
@@ -265,4 +266,60 @@ test("floating static routes switch to a modeled backup link in both directions"
   assert.equal(result.before.status, "reachable");
   assert.equal(result.after.status, "reachable");
   assert.equal(topology.edges.length, 4);
+});
+
+test("direct eBGP requires reciprocal ASNs and connected advertisements", () => {
+  const topology = routed();
+  const [a, b] = topology.nodes;
+  a.data.bgp = { asn: 65001, neighbors: [{ address: "10.0.0.2", asn: 65002 }], networks: [{ address: "192.168.10.0", prefix: 24 }] };
+  b.data.bgp = { asn: 65002, neighbors: [{ address: "10.0.0.1", asn: 65001 }], networks: [{ address: "192.168.20.0", prefix: 24 }] };
+  const result = simulatePing(topology, "PC1", "PC2");
+  assert.equal(result.status, "reachable");
+  assert.ok(result.decisions?.some(step => step.method === "eBGP"));
+  assert.deepEqual(result.returnPath, ["PC2", "R2", "R1", "PC1"]);
+  assert.equal(simulateLinkFailure(topology, "PC1", "PC2", topology.edges[2].id).after.status, "blocked");
+  b.data.bgp.neighbors[0].asn = 65003;
+  assert.equal(simulatePing(topology, "PC1", "PC2").status, "unknown");
+});
+
+test("Cisco relay checks DHCP server reachability and return route", () => {
+  const topology = routed();
+  const [a, b, client, server] = topology.nodes;
+  a.data.routes = [{ network: "192.168.20.0", prefix: 24, nextHop: "10.0.0.2" }];
+  b.data.routes = [{ network: "192.168.10.0", prefix: 24, nextHop: "10.0.0.1" }];
+  a.data.ports[0].dhcpRelay = "192.168.20.2";
+  Object.assign(client.data.ports[0], { dhcp: true, address: "", gateway: "" });
+  server.data = vendors.servers.createDevice("server", "PC2", "windows2025");
+  Object.assign(server.data.ports[0], { enabled: true, address: "192.168.20.2", gateway: "192.168.20.1" });
+  server.data.services!.dhcp = true;
+  topology.edges[1].targetHandle = server.data.ports[0].name;
+  server.data.dhcpPools = [{ name: "REMOTE", address: "192.168.10.0", prefix: 24, gateway: "192.168.10.1", first: "192.168.10.10", last: "192.168.10.20", dns: "192.168.20.2" }];
+  assert.equal(listDhcpLeases(topology)[0].address, "192.168.10.10");
+  b.data.routes = [];
+  assert.equal(listDhcpLeases(topology)[0].address, "");
+});
+
+test("VRF Lite separates connected interfaces until explicitly in the same VRF", () => {
+  const topology = routed();
+  const [router] = topology.nodes;
+  router.data.ports[0].vrf = "USERS";
+  router.data.ports[1].vrf = "WAN";
+  router.data.routes = [{ network: "192.168.20.0", prefix: 24, nextHop: "10.0.0.2", vrf: "USERS" }];
+  topology.nodes[1].data.routes = [{ network: "192.168.10.0", prefix: 24, nextHop: "10.0.0.1" }];
+  assert.equal(simulatePing(topology, "PC1", "PC2").status, "blocked");
+  router.data.ports[1].vrf = "USERS";
+  assert.equal(simulatePing(topology, "PC1", "PC2").status, "reachable");
+});
+
+test("Cisco source NAT ICMP uses translated return address without internal route on peer", () => {
+  const topology = routed();
+  const [router] = topology.nodes;
+  router.data.routes = [{ network: "192.168.20.0", prefix: 24, nextHop: "10.0.0.2" }];
+  router.data.ports[0].natRole = "inside";
+  router.data.ports[1].natRole = "outside";
+  router.data.nat = { network: "192.168.10.0", prefix: 24, outside: router.data.ports[1].name };
+  const result = simulatePing(topology, "PC1", "PC2");
+  assert.equal(result.status, "reachable");
+  assert.ok(result.decisions?.some(step => step.method === "SNAT" && step.nextHop === "10.0.0.1"));
+  assert.equal(simulateFlow(topology, "PC1", "PC2", { protocol: "tcp", sourcePort: 49152, destinationPort: 443 }).status, "unknown");
 });

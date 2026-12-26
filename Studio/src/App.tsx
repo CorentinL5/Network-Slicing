@@ -1715,6 +1715,7 @@ function Workspace({
                     </select>
                   </label>
                   <label>{language === "fr" ? "Protocole" : "Protocol"}<select value={protocol} onChange={event => { setProtocol(event.target.value as typeof protocol); setSimulation(null); setBaseline(null); }}><option value="icmp">ICMP (ping)</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+                  <label>{language === "fr" ? "Service à vérifier" : "Service to check"}<select value="" onChange={event => { const [transport, port] = event.target.value.split(":"); if (!port) return; setProtocol(transport as "tcp" | "udp"); setSourcePort(49152); setDestinationPort(Number(port)); setSimulation(null); setBaseline(null); }}><option value="">{language === "fr" ? "Choisir un service" : "Choose a service"}</option><option value="udp:53">DNS (UDP 53)</option><option value="tcp:53">DNS (TCP 53)</option><option value="udp:123">NTP (UDP 123)</option><option value="udp:1812">RADIUS (UDP 1812)</option><option value="udp:1813">RADIUS Accounting (UDP 1813)</option><option value="udp:161">SNMP (UDP 161)</option><option value="tcp:443">HTTPS (TCP 443)</option></select></label>
                   {protocol !== "icmp" && <><label>{language === "fr" ? "Port source" : "Source port"}<input type="number" min={1} max={65535} value={sourcePort} onChange={event => { setSourcePort(Number(event.target.value)); setSimulation(null); setBaseline(null); }}/></label><label>{language === "fr" ? "Port destination" : "Destination port"}<input type="number" min={1} max={65535} value={destinationPort} onChange={event => { setDestinationPort(Number(event.target.value)); setSimulation(null); setBaseline(null); }}/></label></>}
                   <label>
                     Scénario de panne
@@ -1802,6 +1803,8 @@ function Workspace({
                         )
                         .join(" → ")}
                     </p>
+                    {simulation.returnPath && <p>{language === "fr" ? "Trajet retour" : "Return path"} · {simulation.returnPath.map(id => nodes.find(n => n.id === id)?.data.hostname ?? id).join(" → ")}</p>}
+                    {Boolean(simulation.decisions?.length) && <details><summary>{language === "fr" ? "Décisions de routage" : "Routing decisions"}</summary><ul className="diagnostics">{simulation.decisions?.map((decision, index) => <li key={index}>{decision.device} · {decision.method === "connected" ? (language === "fr" ? "Réseau connecté" : "Connected network") : decision.method === "gateway" ? (language === "fr" ? "Passerelle" : "Gateway") : decision.method === "static" ? (language === "fr" ? "Route statique" : "Static route") : decision.method} → {decision.nextHop}</li>)}</ul></details>}
                     {simulation.reachable && !baseline && (
                       <button
                         className="secondary"
@@ -1836,7 +1839,7 @@ function Workspace({
                   </p>
                 ))}
                 <p className="muted">
-                  {language === "fr" ? "Simulation logique IPv4 : VLAN, routes statiques, DHCP local, ACL et filtrage ICMP/TCP/UDP, OSPF via le backbone. NAT, VIP, VPN, BGP et redondance dynamique restent à vérifier séparément." : "Logical IPv4 simulation: VLANs, static routes, local DHCP, ICMP/TCP/UDP filtering and OSPF via the backbone. NAT, VIPs, VPNs, BGP and dynamic redundancy require separate verification."}
+                  {language === "fr" ? "Simulation IPv4 : VLAN, routes statiques et VRF Lite, DHCP local et relais Cisco, filtrage, OSPF et eBGP direct, NAT source ICMP simple. VIP, VPN, SD-WAN et redondance dynamique nécessitent des vérifications séparées." : "IPv4 simulation: VLANs, static routes and VRF Lite, local DHCP and Cisco relay, filtering, OSPF and direct eBGP, simple ICMP source NAT. VIP, VPN, SD-WAN and dynamic redundancy require separate verification."}
                 </p>
               </>
             )}

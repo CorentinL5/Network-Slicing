@@ -64,7 +64,9 @@ test("FortiGate logical ICMP denies by default and allows the return path of per
   });
   assert.equal(simulatePing(topology, "PC1", "WEB1").reachable, true);
   firewall.firewall!.policies[0].nat = true;
-  assert.equal(simulatePing(topology, "PC1", "WEB1").reachable, false);
+  const translated = simulatePing(topology, "PC1", "WEB1");
+  assert.equal(translated.status, "reachable");
+  assert.ok(translated.decisions?.some(step => step.method === "SNAT"));
 });
 test("audit identifies overlapping site ranges and unsafe imported settings without reporting terminal deny as broad accept", () => {
   const topology = buildTemplate(defaultsFor("multisite"));

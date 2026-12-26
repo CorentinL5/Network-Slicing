@@ -93,6 +93,10 @@ export function validateRouteDistance(distance?: number) {
 }
 
 export function ensureAdvancedSupport(device: Device) {
+  if ((device.ports.some(port => port.vrf || port.ipv6Advertisement) || device.routes?.some(route => route.vrf)) && !(device.vendor === "cisco" && device.kind === "router")) throw new Error("VRF et annonces IPv6 : profil Cisco routeur requis.");
+  if (device.firewall?.sdwan && !(device.vendor === "fortinet" && device.kind === "firewall")) throw new Error("SD-WAN : profil FortiGate requis.");
+  if ((device.ports.some(port => port.vrf || port.ipv6Advertisement) || device.routes?.some(route => route.vrf)) && !(device.vendor === "cisco" && device.kind === "router"))
+    throw new Error("VRF Lite et annonces IPv6 : profil routeur Cisco requis.");
   if (device.kind !== "pc" && device.ports.some(port => port.ipv6Gateway)) throw new Error("Passerelle IPv6 : prise en charge sur poste client uniquement.");
   if (device.ipv6Routes?.length && !(device.vendor === "cisco" && device.kind === "router")) throw new Error(`${device.hostname} : routage statique IPv6 non pris en charge.`);
   if (

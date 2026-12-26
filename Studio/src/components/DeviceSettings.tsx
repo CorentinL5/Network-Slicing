@@ -489,6 +489,24 @@ export function DeviceSettings({
                   }
                 />
               )}
+              {router && <>
+                <Text label="VRF IPv4 (facultative)" value={port.vrf ?? ""} change={vrf => updatePort({ vrf })} placeholder="CLIENT_A" />
+                <p className="field-help">{t("Une VRF isole la table de routage. Ce profil accepte les interfaces IPv4 physiques et les routes statiques.")}</p>
+                <details>
+                  <summary>{t("Annonces IPv6 et DHCPv6")}</summary>
+                  <p className="field-help">{t("Les annonces du routeur fournissent la passerelle IPv6. SLAAC configure les adresses. DHCPv6 peut fournir le DNS ou attribuer les adresses.")}</p>
+                  <label>{t("Mode IPv6")}<select value={port.ipv6Advertisement?.mode ?? "off"} onChange={event => {
+                    const mode = event.target.value;
+                    updatePort({ ipv6Advertisement: mode === "off" ? undefined : { mode: mode as "slaac" | "stateless" | "stateful", dns: mode === "slaac" ? undefined : port.ipv6Advertisement?.dns } });
+                  }}>
+                    <option value="off">{t("Configuration existante")}</option>
+                    <option value="slaac">SLAAC</option>
+                    <option value="stateless">{t("DHCPv6 sans état")}</option>
+                    <option value="stateful">{t("DHCPv6 avec état")}</option>
+                  </select></label>
+                  {port.ipv6Advertisement && port.ipv6Advertisement.mode !== "slaac" && <Text label="Serveur DNS IPv6" value={port.ipv6Advertisement.dns ?? ""} change={dns => updatePort({ ipv6Advertisement: { ...port.ipv6Advertisement!, dns } })} placeholder="2001:db8::53"/>}
+                </details>
+              </>}
               {!port.dhcp && (
                 <AddressFields
                   label="Adresse IPv4"
@@ -720,6 +738,7 @@ export function DeviceSettings({
                       })
                     }
                   />
+                  {router && <Text label="VRF IPv4 (facultative)" value={route.vrf ?? ""} change={vrf => change({ routes: replace(routes, i, { ...route, vrf }) })} placeholder="CLIENT_A"/>}
                   <label>{t("Distance administrative (facultative)")}<input type="number" min={1} max={254} value={route.distance ?? ""} placeholder={device.vendor === "fortinet" ? "10" : "1"} onChange={event => change({ routes: replace(routes, i, { ...route, distance: event.target.value ? Number(event.target.value) : undefined }) })}/></label>
                 </div>
               ))}

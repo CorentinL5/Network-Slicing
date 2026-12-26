@@ -18,6 +18,7 @@ export interface StaticRoute {
   prefix: number;
   nextHop: string;
   distance?: number;
+  vrf?: string;
 }
 export interface Ipv6StaticRoute { destination: string; nextHop: string; distance?: number; }
 export interface DhcpPool extends Address {
@@ -66,6 +67,7 @@ export interface ServerServices {
   syslog?: { destination: string };
 }
 export interface FirewallSettings {
+  sdwan?: { members: { interface: string; gateway: string; priority: number }[]; probeTarget: string; latencyMs: number; lossPercent: number };
   objects: { name: string; address: string; prefix: number }[];
   policies: {
     name: string;
@@ -120,6 +122,8 @@ export interface Port {
   dhcp?: boolean;
   ipv6?: string;
   ipv6Gateway?: string;
+  ipv6Advertisement?: { mode: "slaac" | "stateless" | "stateful"; dns?: string };
+  vrf?: string;
   subinterfaces?: Subinterface[];
   ospfArea?: number;
   natRole?: "inside" | "outside";

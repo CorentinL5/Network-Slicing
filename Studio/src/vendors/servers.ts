@@ -5,7 +5,7 @@ import {
   ipv4ToNumber,
   subnetMask,
 } from "../network/model.ts";
-import { validateDhcp, validateHost, contains } from "../network/validation.ts";
+import { validateDhcp, validateHost, contains, ensureAdvancedSupport } from "../network/validation.ts";
 
 function ip(value: string) {
   ipv4ToNumber(value);
@@ -79,6 +79,7 @@ function createDevice(
   };
 }
 export function generateServer(device: Device) {
+  ensureAdvancedSupport(device);
   if (
     device.vendor !== "servers" ||
     !["server", "nas"].includes(device.kind) ||

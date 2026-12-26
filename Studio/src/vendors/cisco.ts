@@ -18,6 +18,7 @@ import {
   validateDhcp,
   wildcard,
   contains,
+  ensureAdvancedSupport,
 } from "../network/validation.ts";
 
 function port(name: string, mode: Port["mode"]): Port {
@@ -35,6 +36,9 @@ function validVlan(id: number) {
   return (
     Number.isInteger(id) && id >= 1 && id <= 4094 && (id < 1002 || id > 1005)
   );
+}
+function globalOrUniqueLocalIpv6(address: bigint) {
+  return (address >> 125n) === 1n || (address >> 121n) === 0x7en;
 }
 const hardwareProfiles = [
   {
@@ -128,6 +132,7 @@ function switchLines(p: Port, vlanIds: Set<number>) {
 }
 function routerLines(device: Device, p: Port) {
   const lines: string[] = [];
+  if (p.vrf) lines.push(` vrf forwarding ${p.vrf}`);
   if (p.dhcpRelay) {
     ipv4ToNumber(p.dhcpRelay);
     if (!p.address || p.subinterfaces?.length)
@@ -143,6 +148,28 @@ function routerLines(device: Device, p: Port) {
   if (p.ipv6) {
     validateIpv6(p.ipv6);
     lines.push(` ipv6 address ${p.ipv6}`);
+  }
+  if (p.ipv6Advertisement) {
+    const { mode, dns } = p.ipv6Advertisement;
+    if (!p.ipv6 || !p.enabled || p.subinterfaces?.length || p.vrf)
+      throw new Error("Les annonces IPv6 exigent une interface physique active avec une adresse IPv6.");
+    const subnet = parseIpv6Cidr(p.ipv6);
+    if (subnet.prefix !== 64 || !globalOrUniqueLocalIpv6(subnet.address))
+      throw new Error("Les annonces IPv6 exigent un préfixe unicast global ou ULA /64.");
+    if (!["slaac", "stateless", "stateful"].includes(mode) || (mode === "slaac" && dns))
+      throw new Error("Mode d’annonce IPv6 invalide.");
+    if (dns) {
+      const address = parseIpv6(dns);
+      if (!globalOrUniqueLocalIpv6(address))
+        throw new Error("Serveur DNS IPv6 unicast global ou ULA requis.");
+    }
+    if (mode === "stateless" && !dns) throw new Error("Le mode DHCPv6 sans état exige un serveur DNS.");
+    if (mode === "stateful") {
+      lines.push(" ipv6 nd managed-config-flag", ` ipv6 nd prefix ${formatIpv6(subnet.network)}/64 2592000 604800 no-autoconfig`);
+    } else {
+      lines.push(" no ipv6 nd managed-config-flag", mode === "stateless" ? " ipv6 nd other-config-flag" : " no ipv6 nd other-config-flag");
+    }
+    if (mode !== "slaac") lines.push(` ipv6 dhcp server NS_${p.name.replace(/[^a-zA-Z0-9]/g, "_")}`);
   }
   if (p.dhcp) {
     if (p.address)
@@ -178,6 +205,27 @@ function routerLines(device: Device, p: Port) {
   return lines;
 }
 function generate(device: Device) {
+  ensureAdvancedSupport(device);
+  if (device.ports.some(port => port.ipv6Advertisement) && device.kind !== "router")
+    throw new Error("Annonces IPv6 : utilisez un routeur Cisco.");
+  const vrfs = [...new Set(device.ports.flatMap(port => port.vrf ? [port.vrf] : []))];
+  if (vrfs.length || device.routes?.some(route => route.vrf)) {
+    if (device.kind !== "router" || device.ospf || device.bgp || device.nat || device.dhcpPools?.length || device.vrrp?.length || device.ipv6Routes?.length)
+      throw new Error("VRF Lite : OSPF, BGP, NAT, DHCP, VRRP et routes IPv6 ne sont pas pris en charge dans ce profil.");
+    if (vrfs.some(name => !/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(name) || /^(default|global)$/i.test(name)) || new Set(vrfs.map(name => name.toLowerCase())).size !== vrfs.length)
+      throw new Error("Nom de VRF invalide ou dupliqué.");
+    for (const port of device.ports.filter(port => port.vrf)) {
+      if (port.mode !== "routed" || !port.address || port.subinterfaces?.length || port.dhcp || port.dhcpRelay || port.ipv6 || port.ipv6Advertisement || port.ospfArea !== undefined || port.natRole)
+        throw new Error("VRF Lite : utilisez une interface physique routée avec IPv4 statique uniquement.");
+    }
+    for (const port of device.ports.filter(port => port.vrf && port.enabled)) {
+      if (device.ports.some(other => other !== port && other.enabled && other.address && other.vrf !== port.vrf &&
+        (contains(port, other.address) || contains(other, port.address))))
+        throw new Error("VRF Lite : les sous-réseaux qui se chevauchent entre VRF ne sont pas pris en charge.");
+    }
+    if (device.routes?.some(route => route.vrf && !vrfs.includes(route.vrf)))
+      throw new Error("Route associée à une VRF inconnue.");
+  }
   if (device.ports.some(port => port.ipv6Gateway)) throw new Error("Passerelle IPv6 sur interface Cisco non prise en charge : utilisez une route statique.");
   if (device.kind !== "switch" && device.kind !== "router")
     throw new Error("Ce profil ne génère pas de configuration Cisco IOS.");
@@ -276,6 +324,19 @@ function generate(device: Device) {
       lines.push(`spanning-tree mode ${device.stp}`);
     }
   } else {
+    for (const vrf of vrfs) lines.push(`vrf definition ${vrf}`, " address-family ipv4", " exit-address-family", " exit");
+    for (const port of device.ports.filter(port => port.ipv6Advertisement && port.ipv6 && port.enabled)) {
+      const { mode, dns } = port.ipv6Advertisement!;
+      if (mode === "slaac") continue;
+      const subnet = parseIpv6Cidr(port.ipv6!);
+      lines.push(`ipv6 dhcp pool NS_${port.name.replace(/[^a-zA-Z0-9]/g, "_")}`);
+      if (mode === "stateful") lines.push(` address prefix ${formatIpv6(subnet.network)}/${subnet.prefix}`);
+      if (dns) {
+        const address = parseIpv6(dns);
+        lines.push(` dns-server ${formatIpv6(address)}`);
+      }
+      lines.push(" exit");
+    }
     if (device.bgp) {
       const { asn, neighbors, networks } = device.bgp;
       if (!Number.isInteger(asn) || asn < 1 || asn > 4294967295)
@@ -459,8 +520,12 @@ function generate(device: Device) {
     validateNetwork(route.network, route.prefix);
     ipv4ToNumber(route.nextHop);
     validateRouteDistance(route.distance);
+    if (route.vrf && !device.ports.some(port => port.enabled && port.vrf === route.vrf && port.address && contains(port, route.nextHop)))
+      throw new Error("VRF Lite : le prochain saut doit être directement joignable dans la VRF.");
+    if (vrfs.length && !route.vrf && device.ports.some(port => port.vrf && port.address && contains(port, route.nextHop)))
+      throw new Error("Une route globale ne peut pas utiliser un prochain saut dans une VRF.");
     lines.push(
-      `ip route ${route.network} ${subnetMask(route.prefix)} ${route.nextHop}${route.distance !== undefined ? ` ${route.distance}` : ""}`,
+      `ip route ${route.vrf ? `vrf ${route.vrf} ` : ""}${route.network} ${subnetMask(route.prefix)} ${route.nextHop}${route.distance !== undefined ? ` ${route.distance}` : ""}`,
     );
   }
   for (const route of device.ipv6Routes ?? []) {

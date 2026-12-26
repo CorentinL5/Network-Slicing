@@ -46,7 +46,7 @@ function generate(device: Device) {
       port.vlan !== 1 || port.allowedVlans !== "1" || !port.enabled ||
       port.address || port.gateway || port.dhcp || port.ipv6 || port.subinterfaces?.length ||
       port.ospfArea !== undefined || port.natRole || port.aclIn || port.portfast ||
-      port.zone || port.dhcpRelay || port.nativeVlan !== undefined
+      port.zone || port.dhcpRelay || port.nativeVlan !== undefined || port.vrf || port.ipv6Advertisement
     )
   ) throw new Error("Un switch non manageable ne permet pas de configurer les ports, les VLAN ou les services réseau.");
   const instructions = "Vérifiez l’alimentation, le câblage et les voyants. Testez la connectivité entre les équipements autorisés.";

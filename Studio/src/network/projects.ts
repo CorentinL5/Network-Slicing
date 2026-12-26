@@ -89,6 +89,8 @@ const deviceShape = {
       dhcp: true,
       ipv6: true,
       ipv6Gateway: true,
+      ipv6Advertisement: { mode: true, dns: true },
+      vrf: true,
       ospfArea: true,
       natRole: true,
       aclIn: true,
@@ -117,6 +119,7 @@ const deviceShape = {
     syslog: { destination: true },
   },
   firewall: {
+    sdwan: { members: [{ interface: true, gateway: true, priority: true }], probeTarget: true, latencyMs: true, lossPercent: true },
     objects: [{ name: true, ...addressShape }],
     policies: [
       {
@@ -160,7 +163,7 @@ const deviceShape = {
     networks: [addressShape],
   },
   vrrp: [{ interface: true, group: true, virtualIp: true, priority: true }],
-  routes: [{ network: true, prefix: true, nextHop: true, distance: true }],
+  routes: [{ network: true, prefix: true, nextHop: true, distance: true, vrf: true }],
   ipv6Routes: [{ destination: true, nextHop: true, distance: true }],
   dhcpPools: [
     {
@@ -276,6 +279,8 @@ function validPortSettings(port: Record<string, unknown>): boolean {
     optional(port.dhcp, (item) => typeof item === "boolean") &&
     optional(port.ipv6, text) &&
     optional(port.ipv6Gateway, text) &&
+    optional(port.ipv6Advertisement, item => record(item) && (item.mode === "slaac" || item.mode === "stateless" || item.mode === "stateful") && optional(item.dns, text)) &&
+    optional(port.vrf, text) &&
     optional(port.ospfArea, (item) => integer(item, 0, 4294967295)) &&
     optional(port.natRole, (item) => item === "inside" || item === "outside") &&
     optional(port.aclIn, text) &&
@@ -357,7 +362,7 @@ function validDeviceSettings(device: Record<string, unknown>): boolean {
           record(route) &&
           text(route.network) &&
           integer(route.prefix, 0, 32) &&
-          text(route.nextHop) && optional(route.distance, v => integer(v, 1, 254)),
+          text(route.nextHop) && optional(route.distance, v => integer(v, 1, 254)) && optional(route.vrf, text),
       ),
     ) &&
     optional(device.ipv6Routes, item => listOf(item, route => record(route) && text(route.destination) && text(route.nextHop) && optional(route.distance, v => integer(v, 1, 254)))) &&
@@ -461,6 +466,9 @@ function validServices(value: unknown): boolean {
 function validFirewall(value: unknown): boolean {
   return (
     record(value) &&
+    optional(value.sdwan, item => record(item) &&
+      listOf(item.members, member => record(member) && text(member.interface) && text(member.gateway) && integer(member.priority, 1, 255)) &&
+      text(item.probeTarget) && integer(item.latencyMs, 1, 60000) && integer(item.lossPercent, 0, 100)) &&
     listOf(
       value.objects,
       (item) => record(item) && text(item.name) && validAddress(item),

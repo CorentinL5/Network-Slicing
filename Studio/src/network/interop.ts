@@ -117,13 +117,20 @@ export function auditInteroperability(topology: Topology): AuditFinding[] {
     }
     const sameNetwork = (address: string, prefix: number, other: string, otherPrefix: number) =>
       sameSubnet({ address, prefix }, { address: other, prefix: otherPrefix });
+    const tunnelAddress = (device: Device, name: string) => device.ports.find(port => port.enabled && port.name === name)?.address;
+    const reciprocal = (first: typeof aTunnels[number], second: typeof bTunnels[number]) =>
+      first.remoteGateway === tunnelAddress(b, second.interface) && second.remoteGateway === tunnelAddress(a, first.interface);
     for (const tunnel of aTunnels) {
-      if (!bTunnels.some(peer => sameNetwork(tunnel.localNetwork, tunnel.localPrefix, peer.remoteNetwork, peer.remotePrefix) &&
+      if (!bTunnels.some(peer => reciprocal(tunnel, peer)))
+        warn("Passerelles VPN à vérifier", `${a.hostname} / ${tunnel.name} : aucune interface de tunnel réciproque ne correspond aux adresses déclarées. Vérifiez le choix des WAN et le NAT éventuel.`, a.hostname);
+      else if (!bTunnels.some(peer => reciprocal(tunnel, peer) && sameNetwork(tunnel.localNetwork, tunnel.localPrefix, peer.remoteNetwork, peer.remotePrefix) &&
         sameNetwork(tunnel.remoteNetwork, tunnel.remotePrefix, peer.localNetwork, peer.localPrefix)))
         warn("Sélecteurs VPN différents", `${a.hostname} / ${tunnel.name} ↔ ${b.hostname} : vérifiez que les réseaux locaux et distants sont inversés côté pair.`, a.hostname);
     }
     for (const tunnel of bTunnels) {
-      if (!aTunnels.some(peer => sameNetwork(tunnel.localNetwork, tunnel.localPrefix, peer.remoteNetwork, peer.remotePrefix) &&
+      if (!aTunnels.some(peer => reciprocal(peer, tunnel)))
+        warn("Passerelles VPN à vérifier", `${b.hostname} / ${tunnel.name} : aucune interface de tunnel réciproque ne correspond aux adresses déclarées. Vérifiez le choix des WAN et le NAT éventuel.`, b.hostname);
+      else if (!aTunnels.some(peer => reciprocal(peer, tunnel) && sameNetwork(tunnel.localNetwork, tunnel.localPrefix, peer.remoteNetwork, peer.remotePrefix) &&
         sameNetwork(tunnel.remoteNetwork, tunnel.remotePrefix, peer.localNetwork, peer.localPrefix)))
         warn("Sélecteurs VPN différents", `${b.hostname} / ${tunnel.name} ↔ ${a.hostname} : vérifiez que les réseaux locaux et distants sont inversés côté pair.`, b.hostname);
     }

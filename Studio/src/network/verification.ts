@@ -27,8 +27,11 @@ export function verificationCommands(device: Device): string[] {
         : [
             "show ip route",
             ...(device.ports.some(port => port.ipv6) || device.ipv6Routes?.length ? ["show ipv6 interface brief", "show ipv6 route"] : []),
+            ...(device.ports.some(port => port.ipv6Advertisement && port.ipv6Advertisement.mode !== "slaac") ? ["show ipv6 dhcp pool", "show ipv6 dhcp binding"] : []),
             ...(device.ospf ? ["show ip ospf neighbor"] : []),
             ...(device.bgp ? ["show ip bgp summary"] : []),
+            ...(device.ports.some(port => port.vrf) ? ["show vrf", ...Array.from(new Set(device.ports.flatMap(port => port.vrf && /^[a-zA-Z][a-zA-Z0-9_-]{0,62}$/.test(port.vrf) ? [port.vrf] : []))).map(vrf => `show ip route vrf ${vrf}`)] : []),
+            ...(device.ports.some(port => port.ipv6Advertisement) ? ["show ipv6 interface"] : []),
             ...(device.vrrp?.length ? ["show vrrp detail"] : []),
             ...(device.dhcpPools?.length ? ["show ip dhcp binding"] : []),
             ...(device.acls?.length ? ["show access-lists"] : []),
@@ -46,6 +49,7 @@ export function verificationCommands(device: Device): string[] {
       "show firewall vip",
       "execute dhcp lease-list",
       ...(device.firewall?.vpn.length ? ["get vpn ipsec tunnel summary"] : []),
+      ...(device.firewall?.sdwan ? ["diagnose sys sdwan health-check", "diagnose sys sdwan member"] : []),
     ];
   if (device.vendor === "servers")
     return device.services?.os?.startsWith("windows")

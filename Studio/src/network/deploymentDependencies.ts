@@ -104,7 +104,7 @@ export function buildDeploymentDependencies(topology: Topology) {
   }
 
   const leases = new Map<string, string>();
-  // The simulator only covers directly reachable DHCP pools. Missing leases remain unknown.
+  // The simulator covers direct pools and eligible Cisco DHCP relays. Missing leases remain unknown.
   try {
     for (const lease of listDhcpLeases(topology))
       if (lease.address) leases.set(lease.hostname, lease.address);
@@ -126,6 +126,9 @@ export function buildDeploymentDependencies(topology: Topology) {
       reference(node, route.nextHop, "Route statique", "verification");
     for (const relay of device.firewall?.relays ?? [])
       reference(node, relay.server, "Relais DHCP", "verification", (d) => Boolean(d.dhcpPools?.length));
+    for (const member of device.firewall?.sdwan?.members ?? [])
+      reference(node, member.gateway, "Passerelle SD-WAN", "verification");
+    reference(node, device.firewall?.sdwan?.probeTarget, "Sonde SD-WAN", "verification");
     for (const pool of device.dhcpPools ?? [])
       reference(node, pool.dns, "DNS distribué par DHCP", "verification");
     for (const ssid of device.ssids ?? [])

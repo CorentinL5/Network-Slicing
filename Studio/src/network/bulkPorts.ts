@@ -40,6 +40,7 @@ export function previewBulkPorts(device: Device, change: BulkPortChange): { port
     ...(device.firewall?.vips ?? []).map(vip => vip.interface),
     ...(device.firewall?.vpn ?? []).map(vpn => vpn.interface),
     ...(device.firewall?.relays ?? []).map(relay => relay.interface),
+    ...(device.firewall?.sdwan?.members ?? []).map(member => member.interface),
   ]);
   const changed: string[] = [];
   const ports = device.ports.map((port, index) => {
@@ -58,7 +59,7 @@ export function previewBulkPorts(device: Device, change: BulkPortChange): { port
     if (JSON.stringify(next) === JSON.stringify(port)) return port;
     if (protectedPorts.has(port.name) || port.mode === "routed" || port.address || port.ipv6 ||
         port.gateway || port.dhcp || port.dhcpRelay || port.subinterfaces?.length ||
-        port.ospfArea !== undefined || port.natRole || port.aclIn || port.zone)
+        port.ospfArea !== undefined || port.natRole || port.aclIn || port.zone || port.vrf || port.ipv6Advertisement)
       throw new Error("Protected port: " + port.name);
     if (change.mode === "trunk" && (next.portfast ||
         (next.nativeVlan !== undefined && !change.trunkVlans?.includes(next.nativeVlan))))
