@@ -1,7 +1,9 @@
 import { strToU8, zipSync } from "fflate";
-import { generateConfigurations } from "./configurations.ts";
+import { generateConfigurations, prepareDeployment } from "./configurations.ts";
 import { exportProject, type Project } from "./projects.ts";
 import { projectRevision } from "./revision.ts";
+import { makeLabPlan, type LabPlanDevice } from "./labEvidence.ts";
+import { labRunner } from "./labRunner.ts";
 
 export const labKinds = ["linux", "cisco_iol", "cisco_csr1000v", "arista_ceos", "juniper_crpd", "nokia_srlinux"] as const;
 export type LabKind = typeof labKinds[number];
@@ -12,7 +14,7 @@ export interface LabMapping {
 }
 
 function safeHostname(hostname: string) {
-  if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(hostname))
+  if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,62}$/.test(hostname))
     throw new Error("Invalid device hostname.");
   return hostname.toLowerCase();
 }
@@ -21,7 +23,8 @@ function safeHostname(hostname: string) {
 export async function exportContainerlab(project: Project, mappings: Record<string, LabMapping>): Promise<Uint8Array> {
   const { topology } = project;
   const configs = generateConfigurations(topology);
-  const names = new Map(topology.nodes.map((node) => [node.id, safeHostname(node.data.hostname)]));
+  const names = new Map(topology.nodes.map((node) => [node.id, safeHostname(node.data.hostname).replaceAll("_", "-")]));
+  if (new Set(names.values()).size !== names.size) throw new Error("Lab node names collide after normalization.");
   const portNames = new Map<string, Set<string>>();
   const files: Record<string, Uint8Array> = Object.create(null);
   const yaml = ["name: network-studio-lab", "topology:", "  nodes:"];
@@ -52,16 +55,21 @@ export async function exportContainerlab(project: Project, mappings: Record<stri
   }
   files["network-studio.clab.yml"] = strToU8(yaml.join("\n") + "\n");
   for (const config of configs) files["reference-configs/" + config.filename] = strToU8(config.text);
+  const revision = await projectRevision(project);
   files["README.md"] = strToU8([
     "# Containerlab topology export",
-    `Design revision: ${await projectRevision(project)}`,
+    `Design revision: ${revision}`,
     "The topology contains virtual node and link definitions. Verify every kind, image and virtual interface on your isolated lab host.",
     "Use only images you are authorized to run. No image, credentials or management connection is bundled.",
     "Physical device scripts are reference files. Adapt interface names and platform-specific commands before using any configuration in the virtual lab. They are intentionally not loaded as startup configurations.",
     "Logical intersite links must be modeled separately where required.",
+    "After preparing and deploying the authorized lab yourself, run python3 lab-runner.py locally. It inspects container state only. Import LAB-REPORT.json and LAB-MANIFEST.json into Studio.",
     "Documentation: https://containerlab.dev/manual/topo-def-file/",
   ].join("\n"));
   files["topologie.json"] = strToU8(exportProject(project));
+  const devices = topology.nodes.map(node => ({ id: node.id, hostname: node.data.hostname, containerName: `clab-network-studio-lab-${names.get(node.id)}` }));
+  files["lab-runner.py"] = strToU8(labRunner);
+  files["LAB-MANIFEST.json"] = strToU8(await makeLabPlan("containerlab", revision, devices, files));
   return zipSync(files);
 }
 
@@ -78,19 +86,25 @@ function snapshotConfig(vendor: string, text: string) {
 
 /** Package a partial analysis snapshot for a separately installed Batfish instance. */
 export async function exportBatfish(project: Project): Promise<Uint8Array> {
-  const configs = generateConfigurations(project.topology);
+  const preparation = prepareDeployment(project.topology);
+  const errors = preparation.findings.filter(item => item.severity === "error");
+  if (errors.length) throw new Error(errors.map(item => item.message).join("\n"));
   const supported = new Set(["cisco", "juniper", "fortinet"]);
-  const nodes = new Map(project.topology.nodes.map((node, index) => [node.id, { data: node.data, config: configs[index] }]));
+  const nodes = new Map(preparation.devices.map(entry => [entry.id, { data: entry.device, config: entry.configuration }]));
   const included = new Set<string>();
   const omitted: string[] = [];
   const files: Record<string, Uint8Array> = Object.create(null);
+  const devices: LabPlanDevice[] = [];
   for (const [id, { data, config }] of nodes) {
     if (!supported.has(data.vendor) || data.kind === "pc" || !config) {
       omitted.push(`${data.hostname} (${data.vendor})`);
+      devices.push({ id, hostname: data.hostname });
       continue;
     }
     included.add(id);
-    files["snapshot/configs/" + safeHostname(data.hostname) + ".cfg"] = strToU8(snapshotConfig(data.vendor, config.text));
+    const input = "snapshot/configs/" + safeHostname(data.hostname) + ".cfg";
+    files[input] = strToU8(snapshotConfig(data.vendor, config.text));
+    devices.push({ id, hostname: data.hostname, input });
   }
   if (!included.size) throw new Error("No supported generated router, switch or firewall configuration for this snapshot.");
   const edges = project.topology.edges.flatMap((edge) => {
@@ -100,14 +114,18 @@ export async function exportBatfish(project: Project): Promise<Uint8Array> {
     return [{ node1: a, node2: b }, { node1: b, node2: a }];
   });
   files["snapshot/batfish/layer1_topology.json"] = strToU8(JSON.stringify({ edges }, null, 2));
+  const revision = await projectRevision(project);
   files["README.md"] = strToU8([
     "# Batfish analysis input — unvalidated",
-    `Design revision: ${await projectRevision(project)}`,
+    `Design revision: ${revision}`,
     `${included.size} generated configuration inputs. Omitted devices: ${omitted.join(", ") || "none"}.`,
     "These files are derived from generated design commands, not observed running configurations. Check parsing and coverage, replace with lab-observed configurations where needed, and run independent queries before interpreting results.",
     "Guided features, omitted devices, VPNs and unsupported functions may make the snapshot incomplete.",
-    "Unzip and initialize the snapshot/ directory using a local Batfish installation. Network Studio has not run the analysis.",
+    "Unzip and run python3 lab-runner.py with pybatfish and a local Batfish service. It queries file parse status and initialization issues. Network Studio has not run the analysis.",
+    "Import LAB-REPORT.json with LAB-MANIFEST.json into Studio. Parsing results do not prove reachability or hardware support.",
     "Documentation: https://batfish.readthedocs.io/en/latest/formats.html",
   ].join("\n"));
+  files["lab-runner.py"] = strToU8(labRunner);
+  files["LAB-MANIFEST.json"] = strToU8(await makeLabPlan("batfish", revision, devices, files));
   return zipSync(files);
 }

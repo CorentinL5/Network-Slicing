@@ -30,6 +30,14 @@ Comparer la durée et les erreurs sur un même scénario (switch VLAN/trunk, rou
 - Mesurer la productivité sur des installations réelles et raccourcir les opérations courantes. Étendre progressivement les constructeurs à partir de profils qualifiés et de demandes de techniciens.
 - Préparer l'offre Pro avec gestion des dossiers clients, collaboration, droits d'accès, sauvegardes chiffrées, isolation des comptes et audit de sécurité avant ouverture publique.
 
+## V0.7.14 — Validation réelle et préparation commerciale
+
+- Établir un moteur de routage avec interfaces de tunnel, politiques, routes de rejet, suivi WAN, NAT et redondance. Reproduire les chemins de trafic autorisés et interdits dans des scénarios multisites vérifiables.
+- Exécuter un laboratoire autorisé de bout en bout avec Containerlab/Batfish et des images disponibles légalement. Importer les preuves de flux, de convergence et de versions. Étendre la qualification aux profils multiconstructeurs utilisés en pratique.
+- Ajouter la couverture des CVE à la recette par révision, la gestion des risques, la traçabilité des corrections et des essais indépendants de sécurité de la plateforme.
+- Compléter la collaboration avec révisions consultables, journal d'activité, dossiers clients synchronisés, invitation vérifiée, sauvegardes et récupération testées. Valider les quotas et accès avec des essais concurrents.
+- Préparer un environnement de préproduction isolé, CI de sécurité et procédure de mise en service. Définir les limites et le prix de l'offre Pro après essais avec des techniciens. Garder la facturation en environnement de test jusqu'à validation.
+
 ## Sécurité
 
 Pas de connexion directe aux équipements. Les scripts sont des propositions contrôlées par profil et version. Une mise à jour réelle requiert une configuration observée, une sauvegarde et un accès de récupération; aucun mot de passe n'est sauvegardé dans les modèles. Les commandes de retour arrière doivent correspondre à un état connu.

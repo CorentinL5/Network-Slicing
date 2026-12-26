@@ -1,6 +1,6 @@
 import Fastify, { type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
-import type { ProjectContent, ProjectRepository } from "./repository.ts";
+import type { MemberRole, ProjectContent, ProjectRepository } from "./repository.ts";
 import type { VerifyToken } from "./auth.ts";
 import { createSchema, updateSchema } from "./schema.ts";
 import { validateTopology } from "./topology.ts";
@@ -94,6 +94,7 @@ export function buildApp(dependencies: {
     return reply.code(500).send({ error: "internal_error" });
   });
   app.after(() => {
+    app.get("/session", async (request) => ({ subject: subject(request) }));
     app.get("/billing/status", async (request) => ({
       enabled: Boolean(dependencies.billing),
       environment: "sandbox",
@@ -127,12 +128,49 @@ export function buildApp(dependencies: {
       },
     );
     app.get("/projects", async (request) => repository.list(subject(request)));
+    const memberSubject = { type: "string", minLength: 1, maxLength: 255, pattern: "^[^\\u0000-\\u001f\\u007f]+$" };
+    app.get<{ Params: { id: string } }>(
+      "/projects/:id/members",
+      { schema: { params: idParams } },
+      async (request, reply) => {
+        if (!repository.members) return reply.code(503).send({ error: "sharing_unavailable" });
+        const members = await repository.members(subject(request), request.params.id);
+        return members ?? reply.code(404).send({ error: "not_found" });
+      },
+    );
+    app.put<{ Params: { id: string }; Body: { subject: string; role: MemberRole } }>(
+      "/projects/:id/members",
+      { schema: { params: idParams, body: {
+        type: "object", additionalProperties: false, required: ["subject", "role"],
+        properties: { subject: memberSubject, role: { type: "string", enum: ["editor", "viewer"] } },
+      } } },
+      async (request, reply) => {
+        if (!repository.setMember) return reply.code(503).send({ error: "sharing_unavailable" });
+        const actor = subject(request);
+        if (actor === request.body.subject) return reply.code(400).send({ error: "invalid_request" });
+        const ok = await repository.setMember(actor, request.params.id, request.body);
+        return ok ? reply.code(204).send() : reply.code(404).send({ error: "not_found" });
+      },
+    );
+    app.delete<{ Params: { id: string }; Body: { subject: string } }>(
+      "/projects/:id/members",
+      { schema: { params: idParams, body: {
+        type: "object", additionalProperties: false, required: ["subject"],
+        properties: { subject: memberSubject },
+      } } },
+      async (request, reply) => {
+        if (!repository.removeMember) return reply.code(503).send({ error: "sharing_unavailable" });
+        const ok = await repository.removeMember(subject(request), request.params.id, request.body.subject);
+        return ok ? reply.code(204).send() : reply.code(404).send({ error: "not_found" });
+      },
+    );
     app.get<{ Params: { id: string } }>(
       "/projects/:id/monitoring",
       { schema: { params: idParams } },
       async (request, reply) => {
         const owner = subject(request);
-        if (!(await repository.get(owner, request.params.id)))
+        const project = await repository.get(owner, request.params.id);
+        if (!project || (project.role && project.role !== "owner"))
           return reply.code(404).send({ error: "not_found" });
         if (!dependencies.monitoring)
           return reply.code(503).send({ error: "monitoring_unavailable" });
@@ -158,7 +196,8 @@ export function buildApp(dependencies: {
       },
       async (request, reply) => {
         const owner = subject(request);
-        if (!(await repository.get(owner, request.params.id)))
+        const project = await repository.get(owner, request.params.id);
+        if (!project || (project.role && project.role !== "owner"))
           return reply.code(404).send({ error: "not_found" });
         if (!dependencies.monitoring)
           return reply.code(503).send({ error: "monitoring_unavailable" });
@@ -221,6 +260,7 @@ export function buildApp(dependencies: {
         if (result) return result;
         const current = await repository.get(owner, request.params.id);
         if (!current) return reply.code(404).send({ error: "not_found" });
+        if (current.role === "viewer") return reply.code(403).send({ error: "read_only" });
         if (
           current.revision >= MAX_REVISIONS &&
           current.revision === request.body.expectedRevision

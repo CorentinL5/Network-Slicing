@@ -58,6 +58,57 @@ class MemoryProjects implements ProjectRepository {
 const topology = { nodes: [], edges: [] };
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
+test("sharing endpoints require owner access and validate member roles", async (t) => {
+  const project = {
+    id: randomUUID(), name: "Lab", topology, revision: 1,
+    updatedAt: new Date().toISOString(),
+  };
+  const members = new Map<string, "editor" | "viewer">();
+  const repository: ProjectRepository = {
+    async list() { return []; },
+    async get(subject, id) {
+      if (id !== project.id) return null;
+      const role = subject === "owner" ? "owner" : members.get(subject);
+      return role ? { ...project, role } : null;
+    },
+    async create() { return project; },
+    async update() { return null; },
+    async members(subject, id) {
+      if (subject !== "owner" || id !== project.id) return null;
+      return [...members].map(([subject, role]) => ({ subject, role }));
+    },
+    async setMember(subject, id, member) {
+      if (subject !== "owner" || id !== project.id) return false;
+      members.set(member.subject, member.role);
+      return true;
+    },
+    async removeMember(subject, id, member) {
+      if (subject !== "owner" || id !== project.id) return false;
+      members.delete(member);
+      return true;
+    },
+  };
+  const app = buildApp({ repository, verifyToken: async (token) => token });
+  t.after(() => app.close());
+  const url = `/projects/${project.id}/members`;
+  assert.deepEqual((await app.inject({ method: "GET", url: "/session", headers: auth("owner") })).json(), { subject: "owner" });
+  const put = (actor: string, role: string) => app.inject({
+    method: "PUT", url, headers: auth(actor), payload: { subject: "reader", role },
+  });
+  assert.equal((await put("owner", "owner")).statusCode, 400);
+  assert.equal((await put("stranger", "editor")).statusCode, 404);
+  assert.equal((await put("owner", "viewer")).statusCode, 204);
+  assert.equal((await app.inject({ method: "GET", url, headers: auth("reader") })).statusCode, 404);
+  assert.deepEqual((await app.inject({ method: "GET", url, headers: auth("owner") })).json(), [{ subject: "reader", role: "viewer" }]);
+  assert.equal((await app.inject({
+    method: "PUT", url: `/projects/${project.id}`, headers: auth("reader"),
+    payload: { name: "Lab", topology, expectedRevision: 1 },
+  })).statusCode, 403);
+  assert.equal((await app.inject({
+    method: "DELETE", url, headers: auth("owner"), payload: { subject: "reader" },
+  })).statusCode, 204);
+});
+
 test("authenticated requests are isolated by subject and use optimistic revisions", async (t) => {
   const app = buildApp({
     repository: new MemoryProjects(),

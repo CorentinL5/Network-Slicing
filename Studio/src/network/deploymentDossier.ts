@@ -15,12 +15,14 @@ import { ipv6Inventory } from "./ipv6.ts";
 import { escapeCsvCell } from "./ipam.ts";
 import { materialSchedule } from "./billOfMaterials.ts";
 import { flowTestCsv, serviceDependencyCsv } from "./acceptanceTests.ts";
+import { validateLabEvidence, type LabEvidence } from "./labEvidence.ts";
 
 /** Build all deliverables from one detached and validated design snapshot. */
 export async function createDeploymentDossier(
   configs: Configuration[],
   project: Project,
   qualification: DossierQualification = { mode: "lab" },
+  labEvidence: LabEvidence[] = [],
 ) {
   const snapshot = importProject(exportProject(project));
   const { files, edited, preparation } = createConfigurationFiles(configs, snapshot);
@@ -43,6 +45,16 @@ export async function createDeploymentDossier(
   files["MATRICE-FLUX.csv"] = strToU8(policyCsv(snapshot.topology));
   if (snapshot.topology.flowTests?.length) files["RECETTE-FLUX.csv"] = strToU8(flowTestCsv(snapshot.topology));
   files["DEPENDANCES-SERVICES.csv"] = strToU8(serviceDependencyCsv(snapshot.topology));
+  const engines = new Set<string>();
+  for (const evidence of labEvidence) {
+    const checked = await validateLabEvidence(evidence, snapshot, revision);
+    const engine = checked.report.engine;
+    if (engines.has(engine)) throw new Error("Rapport de laboratoire en double.");
+    engines.add(engine);
+    files[`laboratoire/${engine}-manifest.json`] = strToU8(checked.manifest);
+    files[`laboratoire/${engine}-report.json`] = strToU8(JSON.stringify(checked.report, null, 2));
+  }
+  if (engines.size) files["laboratoire/README.md"] = strToU8("# Résultats externes déclarés\n\nLes rapports sont liés à la révision du projet et au manifeste d’entrée. Batfish indique l’état d’analyse, Containerlab l’état des conteneurs. Ces rapports ne certifient pas les flux ni le matériel.\n" + (edited.length ? "Les configurations modifiées manuellement dans ce dossier ne sont pas couvertes par ces résultats.\n" : ""));
   const materials = materialSchedule(snapshot.topology);
   const materialRows = [["Category", "Description", "Quantity"],
     ...materials.lines.map((line) => [line.category, line.description, String(line.quantity)])];

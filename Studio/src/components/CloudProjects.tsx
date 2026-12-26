@@ -11,7 +11,9 @@ import {
   signOutCloud,
   type CloudSummary,
   type CloudBillingStatus,
+  type CloudMember,
 } from "../network/cloud";
+import { useLanguage } from "../i18n/Language";
 
 export function CloudProjects({
   project,
@@ -22,11 +24,18 @@ export function CloudProjects({
   onImport: (project: Project) => void;
   close: () => void;
 }) {
+  const { language } = useLanguage();
+  const tr = (fr: string, en: string) => language === "fr" ? fr : en;
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(cloudConfigured);
   const [projects, setProjects] = useState<CloudSummary[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [monitorId, setMonitorId] = useState("");
+  const [sharingId, setSharingId] = useState("");
+  const [members, setMembers] = useState<CloudMember[]>([]);
+  const [memberSubject, setMemberSubject] = useState("");
+  const [memberRole, setMemberRole] = useState<CloudMember["role"]>("viewer");
+  const [identity, setIdentity] = useState("");
   const [billing, setBilling] = useState<CloudBillingStatus | null>(null);
   const [checkoutUrl, setCheckoutUrl] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -75,6 +84,8 @@ export function CloudProjects({
     const items = await cloudClient().list();
     setProjects(items);
     setSelectedId("");
+    setSharingId("");
+    setMembers([]);
     setConfirmed(false);
   }
   return (
@@ -113,6 +124,9 @@ export function CloudProjects({
                   setSignedIn(false);
                   setProjects([]);
                   setSelectedId("");
+                  setSharingId("");
+                  setMembers([]);
+                  setIdentity("");
                   setConfirmed(false);
                   setBilling(null);
                   setCheckoutUrl("");
@@ -201,11 +215,13 @@ export function CloudProjects({
             )}
           </section>
           <h3>Projets distants</h3>
+          <button className="secondary" disabled={busy} onClick={() => void run(async () => setIdentity(await cloudClient().identity()))}>{tr("Mon identifiant de collaboration", "My collaboration ID")}</button>
+          {identity && <p className="guide-note">{tr("Communiquez cet identifiant exact au propriétaire du projet.", "Give this exact identifier to the project owner.")}<br/><code>{identity}</code></p>}
           {projects.length === 0 && <p>Aucun projet distant.</p>}
           <div className="cloud-project-list">
             {projects.map((item) => (
               <article key={item.id}>
-                <strong>{item.name}</strong> · révision {item.revision}
+                <strong>{item.name}</strong> · révision {item.revision} {item.role && `· ${item.role === "owner" ? tr("Propriétaire", "Owner") : item.role === "editor" ? tr("Éditeur", "Editor") : tr("Lecteur", "Viewer")}`}
                 <div className="modal-actions">
                   <button
                     className="secondary"
@@ -222,7 +238,7 @@ export function CloudProjects({
                   </button>
                   <button
                     className="secondary"
-                    disabled={busy}
+                    disabled={busy || item.role === "viewer"}
                     onClick={() => {
                       setSelectedId(item.id);
                       setConfirmed(false);
@@ -234,15 +250,17 @@ export function CloudProjects({
                   </button>
                   <button
                     className="secondary"
-                    disabled={busy}
+                    disabled={busy || Boolean(item.role && item.role !== "owner")}
                     onClick={() => setMonitorId(item.id)}
                   >
                     Supervision
                   </button>
+                  {item.role === "owner" && <button className="secondary" disabled={busy} onClick={() => void run(async () => { const list = await cloudClient().members(item.id); setSharingId(item.id); setMembers(list); setMemberSubject(""); })}>{tr("Gérer les accès", "Manage access")}</button>}
                 </div>
               </article>
             ))}
           </div>
+          {sharingId && projects.some(item => item.id === sharingId && item.role === "owner") && <section className="settings-card"><h3>{tr("Collaborateurs", "Collaborators")} · {projects.find(item => item.id === sharingId)?.name}</h3><p className="muted">{tr("Ajoutez uniquement l’identifiant OIDC exact communiqué par la personne. Un éditeur peut remplacer la révision du projet. Un lecteur peut consulter et importer une copie.", "Add only the exact OIDC identifier supplied by the person. An editor can update the project revision. A viewer can read and import a copy.")}</p>{members.map(member => <div className="site-link" key={member.subject}><span>{member.subject} · {member.role === "editor" ? tr("Éditeur", "Editor") : tr("Lecteur", "Viewer")}</span><button className="danger" disabled={busy} onClick={() => void run(async () => { await cloudClient().removeMember(sharingId, member.subject); setMembers(await cloudClient().members(sharingId)); })}>{tr("Révoquer", "Revoke")}</button></div>)}<div className="settings-grid"><label>{tr("Identifiant du collaborateur", "Collaborator ID")}<input value={memberSubject} maxLength={255} onChange={event => setMemberSubject(event.target.value)} disabled={busy}/></label><label>{tr("Rôle", "Role")}<select value={memberRole} onChange={event => setMemberRole(event.target.value as CloudMember["role"])} disabled={busy}><option value="viewer">{tr("Lecteur", "Viewer")}</option><option value="editor">{tr("Éditeur", "Editor")}</option></select></label></div><button className="primary" disabled={busy || !memberSubject || memberSubject === identity} onClick={() => void run(async () => { await cloudClient().setMember(sharingId, { subject: memberSubject, role: memberRole }); setMembers(await cloudClient().members(sharingId)); setMemberSubject(""); })}>{tr("Enregistrer l’accès", "Save access")}</button></section>}
           {monitorId && projects.some((item) => item.id === monitorId) && (
             <CloudMonitorPanel key={monitorId} projectId={monitorId} />
           )}

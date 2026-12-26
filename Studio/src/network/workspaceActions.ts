@@ -45,6 +45,7 @@ export const actions = [
   { id: "inventory-export", stage: "prepare", group: "documents", icon: "download", fr: "Inventaire et exports CSV", en: "Inventory and CSV export", keywords: "ports adresses équipements vlan csv inventaire" },
   { id: "materials", stage: "prepare", group: "documents", icon: "layers", fr: "Nomenclature et budget", en: "Bill of materials and budget", keywords: "prix coûts matériel bom" },
   { id: "export", stage: "prepare", group: "documents", icon: "download", fr: "Exporter le projet JSON", en: "Export project JSON", keywords: "sauvegarde backup json" },
+  { id: "encrypted-backup", stage: "prepare", group: "documents", icon: "shield", fr: "Sauvegarde chiffrée", en: "Encrypted backup", keywords: "backup cryptographie restaurer AES archive sauvegarde" },
   { id: "new", stage: "design", group: "project", icon: "folder", fr: "Nouveau projet vide", en: "New blank project", keywords: "créer projet" },
   { id: "import", stage: "design", group: "project", icon: "upload", fr: "Importer un projet JSON", en: "Import project JSON", keywords: "ouvrir fichier sauvegarde restore" },
   { id: "manage", stage: "design", group: "project", icon: "folder", fr: "Bibliothèque de projets", en: "Project library", keywords: "dossiers clients archives corbeille restauration versions historique folder archive trash restore history projects" },
@@ -78,9 +79,9 @@ export function searchActions(query: string, availability: Availability = {}) {
   }).filter(item => item.score >= 0).sort((a, b) => b.score - a.score).map(item => item.action);
 }
 
-export const projectActionIds = ["quick", "wizard", "report", "export", "new", "import", "netbox", "cloud", "rename", "duplicate", "delete", "manage"] as const;
+export const projectActionIds = ["quick", "wizard", "report", "export", "encrypted-backup", "new", "import", "netbox", "cloud", "rename", "duplicate", "delete", "manage"] as const;
 export type ProjectActionId = typeof projectActionIds[number];
 export function isProjectAction(id: ActionId): id is ProjectActionId {
   return (projectActionIds as readonly ActionId[]).includes(id);
 }
-export const projectMenuIds: readonly ProjectActionId[] = ["manage", "new", "rename", "duplicate", "import", "export", "netbox", "cloud", "delete"];
+export const projectMenuIds: readonly ProjectActionId[] = ["manage", "new", "rename", "duplicate", "import", "export", "encrypted-backup", "netbox", "cloud", "delete"];

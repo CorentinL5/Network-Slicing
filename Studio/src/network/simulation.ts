@@ -784,6 +784,29 @@ function walk(
     current = hop.next;
   }
 }
+/** Limit checks to the connected design component. Logical site links are
+ * included for uncertainty checks only. They are never used as packet paths. */
+function flowComponent(topology: Topology, sourceId: string, targetId: string): Topology {
+  const ids = new Set([sourceId, targetId]);
+  const links = [...topology.edges, ...(topology.siteLinks ?? [])];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const link of links) {
+      if (!ids.has(link.source) && !ids.has(link.target)) continue;
+      for (const id of [link.source, link.target]) {
+        if (!ids.has(id)) { ids.add(id); changed = true; }
+      }
+    }
+  }
+  return {
+    ...topology,
+    nodes: topology.nodes.filter(node => ids.has(node.id)),
+    edges: topology.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)),
+    siteLinks: topology.siteLinks?.filter(link => ids.has(link.source) && ids.has(link.target)),
+  };
+}
+
 export function simulateFlow(
   topology: Topology,
   sourceId: string,
@@ -791,6 +814,7 @@ export function simulateFlow(
   probe: FlowProbe,
 ): SimulationResult {
   try {
+    topology = flowComponent(topology, sourceId, targetId);
     if (probe.protocol !== "icmp" && [probe.sourcePort, probe.destinationPort].some(port => !Number.isInteger(port) || port < 1 || port > 65535)) throw new Error("Ports TCP/UDP invalides.");
     const invalid = diagnose(topology).find(
       (issue) => issue.severity === "error",

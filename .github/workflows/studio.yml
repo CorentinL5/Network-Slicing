@@ -91,6 +91,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/001_projects.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/002_billing_sandbox.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/003_monitoring.sql
+          docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/004_project_members.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test <<'SQL'
           CREATE ROLE platform_ci LOGIN PASSWORD 'ci_application_only' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
           GRANT network_platform_app TO platform_ci;

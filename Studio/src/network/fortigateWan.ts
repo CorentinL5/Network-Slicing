@@ -99,3 +99,78 @@ export function checkVpnUnderlay(topology: Topology, failedEdge?: string) {
     return { label, tunnels };
   });
 }
+
+export interface WanCheck {
+  device: string;
+  subject: string;
+  status: "pass" | "fail" | "unverified";
+  message: string;
+}
+
+/** Review declared tunnel pairs. A direct underlay is not an established IPsec SA. */
+export function checkVpnDesign(topology: Topology, failedEdge?: string): WanCheck[] {
+  if (failedEdge && !topology.edges.some(edge => edge.id === failedEdge)) throw new Error("Liaison introuvable.");
+  const underlays = checkVpnUnderlay(topology, failedEdge);
+  return underlays.flatMap<WanCheck>(({ label, tunnels }) => {
+    if (!tunnels.length) return [{ device: label, subject: "Sélecteurs IPsec", status: "fail" as const,
+      message: "Aucune paire de tunnels réciproques avec des passerelles et sélecteurs concordants." }];
+    return tunnels.flatMap(tunnel => [
+      { device: label, subject: tunnel.name, status: tunnel.after ? "pass" as const : tunnel.baseline ? "fail" as const : "unverified" as const,
+        message: tunnel.after ? `Sous-réseau direct disponible pour ${tunnel.local} ↔ ${tunnel.remote}.` : tunnel.baseline ? "Le chemin IPv4 direct est perdu après la coupure simulée." : "Aucun chemin IPv4 direct vérifié. Un réseau de transit routé nécessite une vérification externe." },
+      { device: label, subject: `${tunnel.name} · IPsec`, status: "unverified" as const,
+        message: "Vérifier la négociation IKE, les clés, les politiques et le trafic protégé sur les équipements." },
+    ]);
+  });
+}
+
+/** Review configured SD-WAN members against modeled physical IPv4 neighbors.
+ * An external gateway or SLA target cannot be proven from the drawing. */
+export function checkSdwanUnderlay(topology: Topology, failedEdge?: string): WanCheck[] {
+  if (failedEdge && !topology.edges.some(edge => edge.id === failedEdge)) throw new Error("Liaison introuvable.");
+  const active = failedEdge ? { ...topology, edges: topology.edges.filter(edge => edge.id !== failedEdge) } : topology;
+  return topology.nodes.flatMap(node => {
+    const plan = node.data.firewall?.sdwan;
+    if (!plan) return [];
+    const checks: WanCheck[] = [];
+    const names = new Set<string>();
+    const priorities = new Set<number>();
+    let proven = 0;
+    let uncertain = 0;
+    for (const member of plan.members) {
+      const port = node.data.ports.find(item => item.name === member.interface);
+      const add = (status: WanCheck["status"], message: string) => checks.push({ device: node.data.hostname, subject: member.interface, status, message });
+      if (names.has(member.interface) || priorities.has(member.priority)) {
+        add("fail", "Interface ou priorité SD-WAN en double.");
+        continue;
+      }
+      names.add(member.interface);
+      priorities.add(member.priority);
+      try {
+        if (!port?.enabled || port.zone !== "wan" || !port.address || port.address === member.gateway || !contains(port, member.gateway)) {
+          add("fail", "Interface WAN inactive ou passerelle hors du sous-réseau.");
+          continue;
+        }
+        validateHost(member.gateway, port.prefix);
+      } catch {
+        add("fail", "Adresse de passerelle invalide.");
+        continue;
+      }
+      const peers = topology.nodes.flatMap(peer => peer.id === node.id ? [] : peer.data.ports
+        .filter(p => p.enabled && p.address === member.gateway).map(p => ({ id: peer.id, port: p.name })));
+      if (!peers.length) {
+        uncertain++;
+        add("unverified", "Passerelle externe ou absente du plan. Accessibilité à vérifier sur le réseau.");
+      } else if (peers.length > 1) {
+        add("fail", "Adresse de passerelle ambiguë dans le plan.");
+      } else if (!hasDirectIpv4Adjacency(active, node.id, member.interface, peers[0].id, peers[0].port)) {
+        add("fail", "Aucun chemin IPv4 direct vers la passerelle dans le plan actif.");
+      } else {
+        proven++;
+        add("pass", "Passerelle directement joignable sur le chemin physique modélisé.");
+      }
+    }
+    checks.push({ device: node.data.hostname, subject: "Redondance", status: proven >= 2 ? "pass" : proven + uncertain >= 2 ? "unverified" : "fail",
+      message: `${proven} accès directs vérifiés sur ${plan.members.length}. Le basculement et le SLA nécessitent une validation sur équipement.` });
+    return checks;
+  });
+}

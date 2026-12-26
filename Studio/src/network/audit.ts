@@ -1,4 +1,5 @@
 import { auditInteroperability } from "./interop.ts";
+import { auditPolicyCoverage } from "./policyAudit.ts";
 import { ipv4ToNumber, type Device } from "./model.ts";
 import { type Topology, type Site } from "./projects.ts";
 import { diagnose } from "./simulation.ts";
@@ -34,6 +35,7 @@ export function auditTopology(topology: Topology): AuditFinding[] {
     explanation: issue.message,
   }));
   findings.push(...auditInteroperability(topology));
+  findings.push(...auditPolicyCoverage(topology));
   const push = (
     severity: AuditFinding["severity"],
     title: string,

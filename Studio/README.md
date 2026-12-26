@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.12)
+# Network Studio v7 (0.7.13)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -106,6 +106,15 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Exercices VLAN/connectivité, DHCP et filtrage DMZ avec projets distincts, objectifs, contrôles logiques automatiques et corrections.
 - Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
 - Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
+
+### V0.7.13 — Qualification, sécurité et collaboration
+
+- Laboratoire : exports Batfish et Containerlab avec manifeste SHA-256, collecteur Python local, import des résultats liés à la révision, intégration des rapports au dossier ZIP. Batfish rapporte l’analyse des fichiers et ses problèmes d’initialisation. Containerlab rapporte l’état des conteneurs. Les essais réels de routage, filtrage et matériel restent nécessaires. Voir [Batfish](https://batfish.readthedocs.io/en/latest/notebooks/linked/getting-started-with-batfish.html) et [Containerlab inspect](https://containerlab.dev/cmd/inspect/).
+- WAN : vérification des accès SD-WAN, des sélecteurs VPN réciproques et des chemins IPv4 directs avant/après panne. La simulation conserve les résultats des composants indépendants lorsque les technologies hors périmètre se trouvent ailleurs. La négociation et le plan de données des tunnels restent à qualifier.
+- Audit : masquage de règles ACL/FortiGate, accès aux zones sensibles, contrôle logique des ports d’administration usuels, export de couverture CVE par équipement avec distinction entre recherche complète, partielle et non effectuée.
+- Sauvegardes de projets chiffrées localement avec AES-256-GCM et une clé dérivée de la phrase secrète (PBKDF2-SHA256, 600 000 itérations). Restauration en copie. Les sauvegardes locales ordinaires restent disponibles et les phrases secrètes ne sont pas conservées.
+- Collaboration cloud : rôles propriétaire, éditeur et lecteur, révisions et révocation, migration PostgreSQL 004 avec RLS. Le site public statique fonctionne localement. Un serveur authentifié configuré est requis pour activer le cloud. Les dossiers clients et les résultats de laboratoire restent locaux. Facturation de test inchangée.
+- Comparaison de productivité : chronomètre local pour reproduire une tâche manuellement puis dans Studio, erreurs déclarées et export CSV. Aucun gain n’est annoncé sans mesure.
 
 ### V0.7.12 — Recette réseau et productivité multisite
 

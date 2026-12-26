@@ -10,6 +10,7 @@ import {
 } from "../network/audit";
 import {
   checkCpe,
+  cveCoverageCsv,
   exactCpe,
   productSearchTerm,
   searchCpe,
@@ -26,6 +27,7 @@ import {
 import { createCiscoChangePlan, formatCiscoChangePlan } from "../network/ciscoChangePlan";
 import { AgentReportPanel } from "./AgentReportPanel";
 import { BackupPanel } from "./BackupPanel";
+import { SecurityPaths } from "./SecurityPaths";
 function FindingList({ findings }: { findings: AuditFinding[] }) {
   return findings.length ? (
     <div className="findings-list">
@@ -82,6 +84,7 @@ export function SecurityCenter({
     [products, setProducts] = useState<CpeProduct[]>([]),
     [cpe, setCpe] = useState(topology.nodes[0]?.data.cpe ?? ""),
     [page, setPage] = useState<CvePage | null>(null),
+    [cveResults, setCveResults] = useState<Record<string, CvePage>>({}),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [raw, setRaw] = useState(""),
@@ -170,15 +173,11 @@ export function SecurityCenter({
     if (index === 0) setPage(null);
     void run(
       (signal) => checkCpe(cpe, index, signal),
-      (result) =>
-        setPage((previous) =>
-          index && previous
-            ? {
-                ...result,
-                findings: [...previous.findings, ...result.findings],
-              }
-            : result,
-        ),
+      (result) => {
+        const merged = index && page ? { ...result, findings: [...page.findings, ...result.findings] } : result;
+        setPage(merged);
+        setCveResults(current => ({ ...current, [cpe]: merged }));
+      },
     );
   }
   function report() {
@@ -280,6 +279,7 @@ export function SecurityCenter({
             </select>
           </label>
           <FindingList findings={findings} />
+          <SecurityPaths topology={topology}/>
           <button className="secondary" onClick={report}>
             Exporter le rapport
           </button>
@@ -287,6 +287,7 @@ export function SecurityCenter({
       )}
       {tab === "cve" && (
         <>
+          <button className="secondary" onClick={() => download("COUVERTURE-CVE.csv", cveCoverageCsv(topology, cveResults))}>Exporter la couverture CVE / Export CVE coverage</button>
           <div className="guide-note">
             <strong>Recherche de vulnérabilités connues</strong>
             <p>

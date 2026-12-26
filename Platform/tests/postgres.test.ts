@@ -56,6 +56,48 @@ test(
 );
 
 test(
+  "PostgreSQL project sharing enforces roles, revocation and revision checks",
+  { skip: !url },
+  async (t) => {
+    const repository = new PostgresProjects(url!);
+    t.after(() => repository.close());
+    await repository.checkSecurity();
+    const owner = `owner-${randomUUID()}`;
+    const editor = `editor-${randomUUID()}`;
+    const viewer = `viewer-${randomUUID()}`;
+    const stranger = `stranger-${randomUUID()}`;
+    const content = { name: "Shared lab", topology: { nodes: [], edges: [] } };
+    const created = await repository.create(owner, content);
+    assert.equal(created.role, "owner");
+    assert.equal(await repository.setMember(owner, created.id, { subject: editor, role: "editor" }), true);
+    assert.equal(await repository.setMember(owner, created.id, { subject: viewer, role: "viewer" }), true);
+    assert.equal((await repository.list(editor))[0].role, "editor");
+    assert.equal((await repository.get(viewer, created.id))?.role, "viewer");
+    assert.equal(await repository.get(stranger, created.id), null);
+    assert.equal(await repository.members(editor, created.id), null);
+    assert.equal(await repository.setMember(editor, created.id, { subject: stranger, role: "editor" }), false);
+    assert.equal(await repository.removeMember(viewer, created.id, editor), false);
+    assert.equal(await repository.update(viewer, created.id, 1, content), null);
+    assert.equal((await repository.update(editor, created.id, 1, content))?.role, "editor");
+    assert.equal(await repository.update(editor, created.id, 1, content), null);
+    assert.equal(await repository.removeMember(owner, created.id, editor), true);
+    assert.equal(await repository.get(editor, created.id), null);
+    assert.equal(await repository.update(editor, created.id, 2, content), null);
+    assert.equal(await repository.setMember(owner, created.id, { subject: viewer, role: "editor" }), true);
+    assert.equal((await repository.get(viewer, created.id))?.role, "editor");
+    const client = await repository.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('app.subject', $1, true)", [stranger]);
+      const result = await client.query("SELECT * FROM public.network_project_members WHERE project_id = $1", [created.id]);
+      assert.equal(result.rowCount, 0);
+    } finally {
+      try { await client.query("ROLLBACK"); } finally { client.release(); }
+    }
+  },
+);
+
+test(
   "PostgreSQL sandbox checkout mapping is isolated by authenticated subject",
   { skip: !url },
   async (t) => {

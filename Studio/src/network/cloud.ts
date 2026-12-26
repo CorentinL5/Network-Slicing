@@ -22,7 +22,9 @@ export type CloudSummary = {
   name: string;
   revision: number;
   updatedAt: string;
+  role?: "owner" | "editor" | "viewer";
 };
+export type CloudMember = { subject: string; role: "editor" | "viewer" };
 export type CloudProject = CloudSummary & { topology: Topology };
 export type CloudSession = {
   signedIn: boolean;
@@ -179,6 +181,9 @@ export class CloudConflictError extends Error {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function validSubject(value: unknown): value is string {
+  return typeof value === "string" && value.length >= 1 && value.length <= 255 && [...value].every(character => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127);
+}
 function readSummary(value: unknown): CloudSummary {
   if (
     !isRecord(value) ||
@@ -192,7 +197,8 @@ function readSummary(value: unknown): CloudSummary {
     !Number.isSafeInteger(value.revision) ||
     Number(value.revision) < 1 ||
     typeof value.updatedAt !== "string" ||
-    !Number.isFinite(Date.parse(value.updatedAt))
+    !Number.isFinite(Date.parse(value.updatedAt)) ||
+    (value.role !== undefined && value.role !== "owner" && value.role !== "editor" && value.role !== "viewer")
   ) {
     throw new Error("Réponse du cloud invalide.");
   }
@@ -201,6 +207,7 @@ function readSummary(value: unknown): CloudSummary {
     name: value.name,
     revision: Number(value.revision),
     updatedAt: value.updatedAt,
+    ...(value.role ? { role: value.role as CloudSummary["role"] } : {}),
   };
 }
 function readCloudProject(value: unknown): CloudProject {
@@ -218,7 +225,7 @@ export function createCloudClient(
   const api = safeApiBase(base);
   async function request(
     path: string,
-    method: "GET" | "POST" | "PUT",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     body?: unknown,
   ): Promise<unknown> {
     const response = await fetcher(api + path, {
@@ -241,6 +248,7 @@ export function createCloudClient(
       );
     if (!response.ok)
       throw new Error(`La requête cloud a échoué (HTTP ${response.status}).`);
+    if (response.status === 204) return null;
     return response.json();
   }
   function content(project: Project) {
@@ -257,6 +265,24 @@ export function createCloudClient(
     return `/projects/${id}`;
   }
   return {
+    async identity(): Promise<string> {
+      const value = await request("/session", "GET");
+      if (!isRecord(value) || !validSubject(value.subject)) throw new Error("Identité cloud invalide.");
+      return value.subject;
+    },
+    async members(id: string): Promise<CloudMember[]> {
+      const value = await request(`${pathId(id)}/members`, "GET");
+      if (!Array.isArray(value) || value.length > 50 || value.some(item => !isRecord(item) || !validSubject(item.subject) || (item.role !== "editor" && item.role !== "viewer"))) throw new Error("Liste des collaborateurs invalide.");
+      return value.map(item => ({ subject: item.subject, role: item.role }));
+    },
+    async setMember(id: string, member: CloudMember): Promise<void> {
+      if (!validSubject(member.subject) || (member.role !== "editor" && member.role !== "viewer")) throw new Error("Collaborateur invalide.");
+      await request(`${pathId(id)}/members`, "PUT", member);
+    },
+    async removeMember(id: string, subject: string): Promise<void> {
+      if (!validSubject(subject)) throw new Error("Collaborateur invalide.");
+      await request(`${pathId(id)}/members`, "DELETE", { subject });
+    },
     async monitorAgents(
       id: string,
     ): Promise<{ agentId: string; collectedAt: string }[]> {

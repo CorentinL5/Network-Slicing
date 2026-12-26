@@ -64,6 +64,8 @@ import { prunePhysical } from "./network/physical";
 import { MonitorPanel } from "./components/MonitorPanel";
 import { escapeCsvCell } from "./network/ipam";
 import { CloudProjects } from "./components/CloudProjects";
+import { EncryptedBackup } from "./components/EncryptedBackup";
+import { loadLabEvidence } from "./network/labEvidence";
 import { ReportDialog } from "./components/ReportDialog";
 import { DeploymentPreparation } from "./components/DeploymentPreparation";
 import { interventionBlockers, type QualificationMode, type TestEvidence } from "./network/qualification";
@@ -302,6 +304,7 @@ function App() {
   const [wizard, setWizard] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [netboxOpen, setNetboxOpen] = useState(false);
   const active =
@@ -396,6 +399,7 @@ function App() {
       case "quick": setQuickOpen(true); break;
       case "import": inputRef.current?.click(); break;
       case "export": download(`${safeName(active.name)}.json`, exportProject(active)); break;
+      case "encrypted-backup": setBackupOpen(true); break;
       case "netbox": setNetboxOpen(true); break;
       case "cloud": if (cloudConfigured) setCloudOpen(true); break;
       case "report": setReportOpen(true); break;
@@ -477,6 +481,7 @@ function App() {
       {libraryOpen && <ProjectLibrary store={store} close={() => setLibraryOpen(false)} change={changeLibrary} error={libraryError}
         open={id => { setStore(current => ({ ...current, activeProjectId: id })); setLibraryOpen(false); }}
         blank={blankProject} backup={project => download(`${safeName(project.name)}.json`, exportProject(project))} download={download}/>}
+      {backupOpen && <Modal title={language === "fr" ? "Sauvegarde chiffrée" : "Encrypted backup"} close={() => setBackupOpen(false)}><EncryptedBackup project={active} download={download} restore={project => { ensureVendors(project); if (!changeLibrary(current => addProject(current, { ...project, id: crypto.randomUUID() }))) throw new Error(language === "fr" ? "Impossible d’enregistrer la copie locale." : "Could not save the local copy."); setBackupOpen(false); }}/></Modal>}
       {projectDialog === "rename" && <Modal title={language === "fr" ? "Renommer le projet" : "Rename project"} close={() => setProjectDialog(null)}>
         <form className="project-management-form" onSubmit={event => {
           event.preventDefault();
@@ -893,11 +898,12 @@ function Workspace({
       const snapshot = { ...project, topology: snapshotTopology(ref.current) };
       setExportingDossier(true);
       const { createDeploymentDossier } = await import("./network/deploymentDossier");
+      const revision = await projectRevision(snapshot);
       const dossier = await createDeploymentDossier(configs, snapshot, {
         mode: qualificationMode,
-        revision: await projectRevision(snapshot),
+        revision,
         evidence: qualificationEvidence,
-      });
+      }, await loadLabEvidence(snapshot, revision));
       if (request !== dossierRequest.current) return;
       const url = URL.createObjectURL(new Blob([Uint8Array.from(dossier).buffer], { type: "application/zip" }));
       setDossierDownload({

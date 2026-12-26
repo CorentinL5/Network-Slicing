@@ -11,6 +11,10 @@ validator at runtime.
 2. Run `sql/001_projects.sql` once against a fresh PostgreSQL database using a
    migration owner. The migration creates the non-login
    `network_platform_app` role and the tables and policies.
+   Then run `sql/002_billing_sandbox.sql`, `sql/003_monitoring.sql` and
+   `sql/004_project_members.sql` in order. Apply only migrations that are not
+   already installed. Migration 004 requires globally unique project UUIDs and
+   stops if existing IDs collide. Apply it before starting this API version.
 3. Create a separate, unprivileged database login and grant it membership in
    `network_platform_app`. The login must inherit that role. Do not grant table
    ownership, superuser, role creation or RLS bypass. Set its password through
@@ -27,6 +31,23 @@ perform interactive login. Configure the identity provider to issue access
 tokens for this API.
 
 ## API
+
+### Project sharing
+
+Each project supports up to 50 collaborators. Grant access only to a verified OIDC subject. Viewer access permits copying the shared design; it does not grant monitoring access or write privileges.
+
+`GET /session` returns the authenticated OIDC subject as `{ "subject": "..." }`.
+Project responses include `role` with `owner`, `editor` or `viewer`. Owners
+can list members with `GET /projects/:id/members`. Use
+`PUT /projects/:id/members` with `{ "subject": "...", "role": "editor" }`
+or `"viewer"` to add or change a member. Use
+`DELETE /projects/:id/members` with `{ "subject": "..." }` to remove one.
+Both mutations return 204. Only the owner can manage members. Obtain the exact
+subject from the intended member's authenticated session. There is no email
+invitation or user directory. Subjects must come from the same configured issuer.
+Editors can update project content with the existing revision check. Viewers
+can read content. Monitoring stays owner-only. Revoke access by removing the
+member. This does not revoke copies already downloaded.
 
 ### V5 monitoring beta
 

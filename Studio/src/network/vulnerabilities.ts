@@ -1,4 +1,6 @@
 import type { Device } from "./model.ts";
+import type { Topology } from "./projects.ts";
+import { escapeCsvCell } from "./ipam.ts";
 
 export interface CpeProduct {
   name: string;
@@ -20,6 +22,15 @@ export interface CvePage {
   total: number;
   nextIndex: number | null;
   checkedAt: string;
+}
+export function cveCoverageCsv(topology: Topology, results: Record<string, CvePage>) {
+  const rows = [["Device", "Model", "Version", "CPE", "Coverage", "Checked at", "NVD total", "Loaded", "Known exploited in loaded results", "Critical in loaded results"], ...topology.nodes.map(({ data }) => {
+    const cpe = data.cpe ?? "";
+    const page = Object.hasOwn(results, cpe) ? results[cpe] : undefined;
+    const state = !exactCpe(cpe) ? "CPE missing" : !page ? "Not checked" : page.nextIndex !== null || page.findings.length < page.total ? "Partial results" : "Complete NVD response";
+    return [data.hostname, data.model ?? data.vendor, data.firmware ?? "", cpe, state, page?.checkedAt ?? "", page?.total ?? "", page?.findings.length ?? "", page?.findings.filter(item => item.exploited).length ?? "", page?.findings.filter(item => item.score !== null && item.score >= 9).length ?? ""];
+  })];
+  return rows.map(row => row.map(escapeCsvCell).join(",")).join("\r\n") + "\r\n";
 }
 const nvd = "https://services.nvd.nist.gov/rest/json/";
 const family: Record<string, string> = {

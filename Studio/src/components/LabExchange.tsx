@@ -1,15 +1,24 @@
 import { useLanguage } from "../i18n/Language";
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
+import { strFromU8, unzipSync } from "fflate";
 import { exportBatfish, exportContainerlab, labKinds, type LabKind, type LabMapping } from "../network/labExchange";
 import type { Project } from "../network/projects";
+import { projectRevision } from "../network/revision";
+import { forgetLabEvidence, importLabReport, loadLabReports, rememberLabPlan, type LabEngine, type LabReport } from "../network/labEvidence";
 
 export function LabExchange({ project }: { project: Project }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const tr = (fr: string, en: string) => language === "fr" ? fr : en;
   const [mappings, setMappings] = useState<Record<string, LabMapping>>({});
   const [file, setFile] = useState<{ url: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [revision, setRevision] = useState("");
+  const [engine, setEngine] = useState<LabEngine>("batfish");
+  const [reports, setReports] = useState<LabReport[]>([]);
+  const [notice, setNotice] = useState("");
+  useEffect(() => { let active = true; void projectRevision(project).then(async value => { const imported = await loadLabReports(project, value); if (active) { setRevision(value); setReports(imported); } }); return () => { active = false; }; }, [project]);
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
   function update(id: string, patch: Partial<LabMapping>) {
     setMappings((current) => ({ ...current, [id]: { kind: "linux", image: "", ports: {}, ...(Object.hasOwn(current, id) ? current[id] : {}), ...patch } }));
@@ -20,7 +29,23 @@ export function LabExchange({ project }: { project: Project }) {
     setBusy(true); setError(""); setFile(null);
     try {
       const contents = mode === "containerlab" ? await exportContainerlab(project, mappings) : await exportBatfish(project);
+      const currentRevision = await projectRevision(project);
+      const manifest = strFromU8(unzipSync(contents)["LAB-MANIFEST.json"]);
+      await rememberLabPlan(manifest, project, currentRevision);
+      setRevision(currentRevision); setEngine(mode); setReports(await loadLabReports(project, currentRevision));
       setFile({ url: URL.createObjectURL(new Blob([Uint8Array.from(contents).buffer], { type: "application/zip" })), name: `network-studio-${mode}.zip` });
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  async function importEvidence(input: File | undefined, manifest: boolean) {
+    if (!input) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (input.size > 1_000_000) throw new Error(tr("Fichier de laboratoire trop volumineux.", "Lab file is too large."));
+      const currentRevision = await projectRevision(project);
+      const raw = await input.text();
+      if (manifest) { const plan = await rememberLabPlan(raw, project, currentRevision); setEngine(plan.engine); setNotice(tr("Manifeste associé à la révision actuelle.", "Manifest linked to the current revision.")); }
+      else { await importLabReport(raw, project, currentRevision, engine); setNotice(tr("Rapport importé et lié au manifeste.", "Report imported and linked to its manifest.")); }
+      setReports(await loadLabReports(project, currentRevision));
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return <section className="lab-exchange">
@@ -43,6 +68,7 @@ export function LabExchange({ project }: { project: Project }) {
     <div className="modal-actions"><button className="secondary" disabled={busy} onClick={() => void prepare("containerlab")}>{t("Préparer le laboratoire Containerlab")}</button>
       {file && <a className="primary report-download" href={file.url} download={file.name}><Download size={16}/> {file.name}</a>}</div>
     {busy && <p role="status">{t("Préparation…")}</p>}
+    <section className="settings-card"><h3>{tr("Résultats de laboratoire", "Lab results")}</h3><p className="muted">{tr("Exécutez lab-runner.py dans votre laboratoire local autorisé. Le rapport contient l’état d’analyse Batfish ou l’état des conteneurs. Il reste déclaratif et ne remplace pas les essais de trafic ou sur matériel.", "Run lab-runner.py in your authorized local lab. The report contains Batfish parse status or container state. It is declarative and does not replace traffic or hardware tests.")}</p><p><small>{tr("Révision", "Revision")} {revision.slice(0, 12)}</small></p><div className="settings-grid"><label>LAB-MANIFEST.json<input type="file" accept=".json,application/json" disabled={busy} onChange={event => { void importEvidence(event.target.files?.[0], true); event.target.value = ""; }}/></label><label>{tr("Moteur", "Engine")}<select value={engine} disabled={busy} onChange={event => setEngine(event.target.value as LabEngine)}><option value="batfish">Batfish</option><option value="containerlab">Containerlab</option></select></label><label>LAB-REPORT.json<input type="file" accept=".json,application/json" disabled={busy} onChange={event => { void importEvidence(event.target.files?.[0], false); event.target.value = ""; }}/></label></div>{notice && <p role="status">{notice}</p>}{reports.map(report => <article key={report.engine} className="settings-card"><div className="card-title"><strong>{report.engine} · {report.engineVersion}</strong><button className="danger" disabled={busy} onClick={() => { forgetLabEvidence(revision, report.engine); setReports(current => current.filter(item => item.engine !== report.engine)); }}>{tr("Retirer le rapport", "Remove report")}</button></div><p>{new Date(report.collectedAt).toLocaleString(language === "fr" ? "fr-BE" : "en-GB")} · {report.checks.filter(check => check.status === "pass").length}/{report.checks.length} {tr("contrôles limités réussis", "limited checks passed")} {report.issues !== null && `· ${report.issues} ${tr("problèmes d’initialisation", "initialization issues")}`}</p>{report.checks.map(check => <p key={check.deviceId}>{project.topology.nodes.find(node => node.id === check.deviceId)?.data.hostname ?? check.deviceId} · <strong>{check.status === "pass" ? tr("Réussi", "Passed") : check.status === "fail" ? tr("Échec", "Failed") : check.status === "omitted" ? tr("Omis", "Omitted") : tr("Indéterminé", "Unknown")}</strong> · {check.code}</p>)}</article>)}</section>
     {error && <p role="alert" className="error">{error}</p>}
   </section>;
 }

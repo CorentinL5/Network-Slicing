@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fortigateAdapter, fortigateSdwanCandidate } from "../src/vendors/fortigate.ts";
-import { checkVpnUnderlay, createFortigateVpnPair, previewFortigateVpnPair, type FortigateVpnPairPlan } from "../src/network/fortigateWan.ts";
+import { checkVpnDesign, checkVpnUnderlay, createFortigateVpnPair, previewFortigateVpnPair, type FortigateVpnPairPlan } from "../src/network/fortigateWan.ts";
 import type { Topology } from "../src/network/projects.ts";
 import { createConfigurationFiles, generateConfigurations } from "../src/network/configurations.ts";
 import { strFromU8 } from "fflate";
@@ -39,6 +39,10 @@ test("VPN pair previews direct underlay and writes reciprocal selectors atomical
   const [check] = checkVpnUnderlay(updated, "wan");
   assert.equal(check.tunnels[0].baseline, true);
   assert.equal(check.tunnels[0].after, false);
+  assert.deepEqual(checkVpnDesign(updated).map(item => item.status), ["pass", "unverified"]);
+  assert.deepEqual(checkVpnDesign(updated, "wan").map(item => item.status), ["fail", "unverified"]);
+  updated.nodes[1].data.firewall!.vpn[0].remoteGateway = "192.0.2.3";
+  assert.deepEqual(checkVpnDesign(updated).map(item => item.status), ["fail"]);
   assert.throws(() => createFortigateVpnPair(updated, plan, "link2"), /déjà utilisé/);
 });
 
