@@ -57,6 +57,15 @@ Comparer la durée et les erreurs sur un même scénario (switch VLAN/trunk, rou
 6. Bêta pilote mesurée : observer au moins un scénario simple et un multisite par profil. Tester Paddle Sandbox, achats, renouvellements, annulations, erreurs et droits Pro. Fixer la tarification après les retours.
 7. Mesurer le chargement mobile réel, le temps d'interaction, les parcours clavier et l'accessibilité. Réduire les dépendances chargées au démarrage.
 
+## V0.7.17 — Préproduction vérifiable et dossiers de mise en service
+
+1. Qualifier les profils et les plans de changement sur des images autorisées et du matériel documenté. Ajouter références de firmware, preuves de commande et résultats réels, cas DHCP, OSPF, NAT et politiques FortiGate. Renforcer le blocage des plans incomplets.
+2. Étendre le simulateur aux tunnels redondants avec sélection de route, NAT/PAT sur paquets et retours, politiques WAN asymétriques et scénarios de perte de liens multiples. Mesurer les SLA réels avec un laboratoire autorisé.
+3. Développer une fiche client et une vue de suivi des dossiers, échéances et décisions. Permettre préparation des révisions pour revue par un technicien et validation par un propriétaire. Exporter le dossier complet de réception.
+4. Déployer l'environnement de préproduction autorisé sur VPS Linux et DNS choisis. Valider le précontrôle, les rappels de sauvegarde hors site, la restauration complète, le parcours de récupération de comptes et la surveillance. Audit indépendant isolé avant ouverture.
+5. Tester Paddle Sandbox sur des comptes de test (achat, renouvellement, annulation et panne fournisseur), sélectionner le prix selon retours de techniciens et définir les droits gratuits/pro. Facturation réelle après validation.
+6. Mesurer les parcours de 30 secondes sur un switch et les installations multisites. Améliorer navigation clavier, mobile, recherche, sobriété des formulaires et chargement des gros projets.
+
 ## Sécurité
 
 Pas de connexion directe aux équipements. Les scripts sont des propositions contrôlées par profil et version. Une mise à jour réelle requiert une configuration observée, une sauvegarde et un accès de récupération; aucun mot de passe n'est sauvegardé dans les modèles. Les commandes de retour arrière doivent correspondre à un état connu.

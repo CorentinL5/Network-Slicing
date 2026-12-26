@@ -130,3 +130,23 @@ test(
     assert.equal(await store.get(bob), null);
   },
 );
+
+test("PostgreSQL approvals are immutable, owner-only and bound to the current revision", { skip: !url }, async (t) => {
+  const repository = new PostgresProjects(url!);
+  t.after(() => repository.close());
+  const owner = `approval-owner-${randomUUID()}`, editor = `approval-editor-${randomUUID()}`, outsider = `approval-outsider-${randomUUID()}`;
+  const content = { name: "Approval lab", topology: { nodes: [], edges: [] } };
+  const project = await repository.create(owner, content);
+  const invite = await repository.invite(owner, project.id, { subject: editor, role: "editor" });
+  assert.ok(invite);
+  await repository.acceptInvite(editor, invite.token);
+  assert.equal(await repository.approve(editor, project.id, 1, "approved", "No"), null);
+  const results = await Promise.all([repository.approve(owner, project.id, 1, "approved", "Review A"), repository.approve(owner, project.id, 1, "rejected", "Review B")]);
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal((await repository.history(editor, project.id))?.[0].approval?.decision, results.find(Boolean)?.decision);
+  assert.equal(await repository.history(outsider, project.id), null);
+  await repository.update(editor, project.id, 1, content);
+  assert.equal((await repository.history(owner, project.id))?.[0].approval, undefined);
+  assert.equal(await repository.approve(owner, project.id, 1, "approved", "Old"), null);
+  assert.ok(await repository.approve(owner, project.id, 2, "approved", "New review"));
+});

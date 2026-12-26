@@ -4,6 +4,9 @@ import { Download } from "lucide-react";
 import { strFromU8, unzipSync } from "fflate";
 import { exportBatfish, exportContainerlab, labKinds, type LabKind, type LabMapping } from "../network/labExchange";
 import type { Project } from "../network/projects";
+import { qualificationCsv } from "../network/qualificationCsv";
+import { importFieldEvidence } from "../network/fieldEvidence";
+import type { TestEvidence } from "../network/qualification";
 import { projectRevision } from "../network/revision";
 import { forgetLabEvidence, importLabReport, loadLabReports, rememberLabPlan, type LabEngine, type LabReport } from "../network/labEvidence";
 
@@ -18,6 +21,26 @@ export function LabExchange({ project }: { project: Project }) {
   const [engine, setEngine] = useState<LabEngine>("batfish");
   const [reports, setReports] = useState<LabReport[]>([]);
   const [notice, setNotice] = useState("");
+  const [field, setField] = useState<{ revision: string; entries: Record<string, TestEvidence> }>({ revision: "", entries: {} });
+  async function importField(input: File | undefined) {
+    if (!input) return;
+    try {
+      if (input.size > 500_000) throw new Error(tr("Fichier trop volumineux.", "File too large."));
+      const entries = await importFieldEvidence(await input.text(), project);
+      setField({ revision: await projectRevision(project), entries });
+      setNotice(tr("Essais technicien associés à la révision.", "Technician tests linked to the revision."));
+      setError("");
+    } catch (e) { setError((e as Error).message); }
+  }
+  async function downloadMatrix() {
+    try {
+      const current = await projectRevision(project);
+      const csv = await qualificationCsv(project, await loadLabReports(project, current), current === field.revision ? field.entries : {});
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a"); link.href = url; link.download = "qualification.csv"; link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { setError((e as Error).message); }
+  }
   useEffect(() => { let active = true; void projectRevision(project).then(async value => { const imported = await loadLabReports(project, value); if (active) { setRevision(value); setReports(imported); } }); return () => { active = false; }; }, [project]);
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
   function update(id: string, patch: Partial<LabMapping>) {
@@ -50,6 +73,11 @@ export function LabExchange({ project }: { project: Project }) {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   return <section className="lab-exchange">
+    <section className="settings-card"><h3>{tr("Matrice de qualification", "Qualification matrix")}</h3>
+      <p className="muted">{tr("Exportez les profils, résultats de laboratoire importés et déclarations du technicien pour la révision courante. Les résultats restent à vérifier sur le matériel.", "Export profiles, imported lab results and technician declarations for the current revision. Results require verification on hardware.")}</p>
+      <label>{tr("Importer un compte rendu technicien (facultatif)", "Import technician report (optional)")}<input type="file" accept=".json,application/json" onChange={event => { void importField(event.target.files?.[0]); event.target.value = ""; }}/></label>
+      <button className="secondary" onClick={() => void downloadMatrix()}><Download size={16}/> {tr("Exporter la matrice CSV", "Export matrix CSV")}</button>
+    </section>
     <h3>{t("Batfish — analyse indépendante")}</h3>
     <p>{t("Préparer les configurations Cisco IOS, Junos et FortiGate générées, avec les liens pris en charge. Le dossier indique les équipements omis et reste à analyser sur votre instance Batfish.")}</p>
     <button className="secondary" disabled={busy} onClick={() => void prepare("batfish")}>{t("Préparer le snapshot Batfish")}</button>

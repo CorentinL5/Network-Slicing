@@ -1,4 +1,5 @@
-import type { Device } from "./model.ts";
+import { ipv4ToNumber, subnetMask, type Device } from "./model.ts";
+import { validateHost } from "./validation.ts";
 import { reviewCiscoConfiguration } from "./ciscoReview.ts";
 import { verificationCommands } from "./verification.ts";
 
@@ -66,6 +67,43 @@ export function createCiscoChangePlan(device: Device, source: string) {
         apply = [`interface ${resource}`, prefix + desired, " exit"];
         rollback = [`interface ${resource}`, prefix + observed, " exit"];
         caution = "Ce changement peut interrompre des VLAN ou des accès. Confirmer les deux extrémités de la liaison et tester le retour arrière.";
+      }
+    }
+    // Native VLAN changes require an observed trunk and both VLAN definitions.
+    if (device.kind === "switch" && isKnownInterface && interfaceName.test(resource) &&
+        setting === "VLAN natif" && matches.has(`${resource}|Mode`)) {
+      const port = device.ports.find(item => item.name === resource)!;
+      const allowed = port.allowedVlans.split(",");
+      if (port.mode === "trunk" && matches.has(`${resource}|VLAN autorisés`) && /^\d{1,4}$/.test(observed) && /^\d{1,4}$/.test(desired) &&
+          explicitVlans(observed) && explicitVlans(desired) && allowed.includes(observed) && allowed.includes(desired)) {
+        apply = [`interface ${resource}`, ` switchport trunk native vlan ${desired}`, " exit"];
+        rollback = [`interface ${resource}`, ` switchport trunk native vlan ${observed}`, " exit"];
+        caution = "Le VLAN natif doit être cohérent aux deux extrémités. Vérifier le trafic non marqué et l’accès de gestion.";
+      }
+    }
+    // Change a single explicit IPv4 address only on an observed routed switch port.
+    if (device.kind === "switch" && isKnownInterface && interfaceName.test(resource) &&
+        setting === "IPv4" && matches.has(`${resource}|Mode`)) {
+      const port = device.ports.find(item => item.name === resource)!;
+      const mode = review.differences.find(item => item.resource === resource && item.setting === "Mode");
+      function addressCommand(value: string) {
+        const parts = value.split(" ");
+        if (parts.length !== 2) return undefined;
+        try {
+          const [address, mask] = parts;
+          if (![address, mask].every(part => part.split(".").every(piece => String(Number(piece)) === piece))) return undefined;
+          ipv4ToNumber(address);
+          const prefix = Array.from({ length: 33 }, (_, i) => i).find(i => subnetMask(i) === mask);
+          if (prefix === undefined || prefix === 0) return undefined;
+          validateHost(address, prefix);
+          return ` ip address ${address} ${mask}`;
+        } catch { return undefined; }
+      }
+      const oldCommand = addressCommand(observed), newCommand = addressCommand(desired);
+      if (port.mode === "routed" && mode?.observed === "routed" && oldCommand && newCommand) {
+        apply = [`interface ${resource}`, newCommand, " exit"];
+        rollback = [`interface ${resource}`, oldCommand, " exit"];
+        caution = "Le changement d’adresse peut couper la gestion et le routage. Vérifier les routes, les voisins et l’accès console avant application.";
       }
     }
     if (!apply || !rollback) continue;

@@ -1,6 +1,6 @@
 import Fastify, { type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
-import type { MemberRole, ProjectContent, ProjectRepository } from "./repository.ts";
+import type { ApprovalDecision, MemberRole, ProjectContent, ProjectRepository } from "./repository.ts";
 import type { VerifyToken } from "./auth.ts";
 import { createSchema, updateSchema } from "./schema.ts";
 import { validateTopology } from "./topology.ts";
@@ -182,6 +182,21 @@ export function buildApp(dependencies: {
       if (!repository.snapshot) return reply.code(503).send({ error: "history_unavailable" });
       if (Number(request.params.revision) > MAX_REVISIONS) return reply.code(404).send({ error: "not_found" });
       return (await repository.snapshot(subject(request), request.params.id, Number(request.params.revision))) ?? reply.code(404).send({ error: "not_found" });
+    });
+    app.post<{ Params: { id: string }; Body: { revision: number; decision: ApprovalDecision; reference: string } }>("/projects/:id/approval", {
+      schema: { params: idParams, body: { type: "object", additionalProperties: false, required: ["revision", "decision", "reference"], properties: {
+        revision: { type: "integer", minimum: 1, maximum: MAX_REVISIONS }, decision: { type: "string", enum: ["approved", "rejected"] },
+        reference: { type: "string", minLength: 1, maxLength: 240, pattern: "^[^\\u0000-\\u001f\\u007f]+$" }
+      } } }
+    }, async (request, reply) => {
+      if (!repository.approve) return reply.code(503).send({ error: "approval_unavailable" });
+      const actor = subject(request);
+      const project = await repository.get(actor, request.params.id);
+      if (!project || project.role !== "owner") return reply.code(404).send({ error: "not_found" });
+      const reference = request.body.reference.trim();
+      if (!reference) return reply.code(400).send({ error: "invalid_request" });
+      const result = await repository.approve(actor, request.params.id, request.body.revision, request.body.decision, reference);
+      return result ? reply.code(201).send(result) : reply.code(409).send({ error: "revision_changed_or_already_reviewed" });
     });
     app.get<{ Params: { id: string } }>("/projects/:id/activity", { schema: { params: idParams } }, async (request, reply) => {
       if (!repository.activity) return reply.code(503).send({ error: "activity_unavailable" });

@@ -1,9 +1,5 @@
 import { readDossierDetails, type DossierDetails } from "./dossierDetails.ts";
-import {
-  InMemoryWebStorage,
-  UserManager,
-  WebStorageStateStore,
-} from "oidc-client-ts";
+import type { UserManager } from "oidc-client-ts";
 import { validateMonitorReport, type MonitorReport } from "./monitoring.ts";
 import {
   readTopology,
@@ -25,6 +21,7 @@ export type CloudSummary = {
   updatedAt: string;
   role?: "owner" | "editor" | "viewer";
 };
+export type CloudApproval = { revision: number; decision: "approved" | "rejected"; reference: string; createdAt: string };
 export type CloudMember = { subject: string; role: "editor" | "viewer" };
 export type CloudProject = CloudSummary & { topology: Topology; dossier?: DossierDetails };
 export type CloudSession = {
@@ -83,18 +80,19 @@ const settings = cloudSettings(
 );
 export const cloudConfigured = settings !== null;
 
-let manager: UserManager | undefined;
+let manager: Promise<UserManager> | undefined;
 let sessionInitialization: Promise<CloudSession> | undefined;
-function getManager(): UserManager {
+function getManager(): Promise<UserManager> {
   if (!settings || typeof window === "undefined")
     throw new Error("Cloud indisponible.");
   if (!manager) {
-    manager = new UserManager({
-      authority: settings.authority,
-      client_id: settings.clientId,
+    const config = settings;
+    manager = import("oidc-client-ts").then(({ UserManager, InMemoryWebStorage, WebStorageStateStore }) => new UserManager({
+      authority: config.authority,
+      client_id: config.clientId,
       redirect_uri: window.location.origin + window.location.pathname,
       response_type: "code",
-      scope: settings.scope,
+      scope: config.scope,
       disablePKCE: false,
       automaticSilentRenew: false,
       monitorSession: false,
@@ -102,7 +100,7 @@ function getManager(): UserManager {
       // remain exclusively in this page's memory.
       stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
       userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
-    });
+    })).catch(error => { manager = undefined; throw error; });
   }
   return manager;
 }
@@ -119,7 +117,7 @@ export function initializeCloud(): Promise<CloudSession> {
         url.searchParams.has("state") &&
         (url.searchParams.has("code") || url.searchParams.has("error"));
       try {
-        const client = getManager();
+        const client = await getManager();
         const user = callback
           ? await client.signinRedirectCallback()
           : await client.getUser();
@@ -156,16 +154,16 @@ export function initializeCloud(): Promise<CloudSession> {
 }
 
 export async function signInCloud(): Promise<void> {
-  await getManager().signinRedirect();
+  await (await getManager()).signinRedirect();
 }
 
 export async function signOutCloud(): Promise<void> {
-  await getManager().removeUser();
+  await (await getManager()).removeUser();
   sessionInitialization = undefined;
 }
 
 async function accessToken(): Promise<string> {
-  const user = await getManager().getUser();
+  const user = await (await getManager()).getUser();
   if (!user?.access_token || user.expired)
     throw new Error("Reconnectez-vous au cloud.");
   return user.access_token;
@@ -190,6 +188,10 @@ function validRevision(value: unknown): value is number {
 }
 function validDate(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+function readApproval(value: unknown): CloudApproval {
+  if (!isRecord(value) || !validRevision(value.revision) || (value.decision !== "approved" && value.decision !== "rejected") || typeof value.reference !== "string" || !value.reference.trim() || value.reference.length > 240 || !validDate(value.createdAt)) throw new Error("Invalid revision approval");
+  return { revision: value.revision, decision: value.decision, reference: value.reference, createdAt: value.createdAt };
 }
 function validSubject(value: unknown): value is string {
   return typeof value === "string" && value.length >= 1 && value.length <= 255 && [...value].every(character => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127);
@@ -317,7 +319,17 @@ export function createCloudClient(
     async history(id: string) {
       const value = await request(`${pathId(id)}/history`, "GET");
       if (!Array.isArray(value) || value.length > 1000 || value.some(item => !isRecord(item) || !validRevision(item.revision) || typeof item.name !== "string" || item.name.length > 128 || !validDate(item.createdAt))) throw new Error("Invalid revision history");
-      return value as { revision: number; name: string; createdAt: string }[];
+      return value.map(item => {
+        const approval = item.approval === undefined ? undefined : readApproval(item.approval);
+        if (approval && approval.revision !== item.revision) throw new Error("Approval revision mismatch");
+        return { revision: Number(item.revision), name: String(item.name), createdAt: String(item.createdAt), ...(approval ? { approval } : {}) };
+      });
+    },
+    async approve(id: string, revision: number, decision: CloudApproval["decision"], reference: string) {
+      if (!validRevision(revision) || !["approved", "rejected"].includes(decision) || !reference.trim() || reference.length > 240) throw new Error("Invalid approval");
+      const approval = readApproval(await request(`${pathId(id)}/approval`, "POST", { revision, decision, reference: reference.trim() }));
+      if (approval.revision !== revision || approval.decision !== decision) throw new Error("Approval response mismatch");
+      return approval;
     },
     async snapshot(id: string, revision: number) {
       if (!validRevision(revision)) throw new Error("Invalid revision");

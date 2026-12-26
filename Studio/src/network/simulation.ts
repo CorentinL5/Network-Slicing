@@ -172,16 +172,19 @@ export function hasDirectIpv4Adjacency(topology: Topology, sourceId: string, sou
   } catch { return false; }
 }
 /** Check both directions of an IPv4 underlay using connected and static routes.
- * Transit is limited to plain routers. Dynamic routing, NAT, VRF and firewall
- * transit require separate verification. The first egress must be the VPN WAN.
+ * Transit is limited to plain routers with optional inbound IPv4 ACLs. Dynamic routing,
+ * NAT, VRF and firewall transit require separate verification. The first egress must be the VPN WAN.
  */
 export function hasRoutedVpnUnderlay(topology: Topology, sourceId: string, sourcePort: string, targetId: string, targetPort: string): boolean {
   try {
-    if (hasDirectIpv4Adjacency(topology, sourceId, sourcePort, targetId, targetPort)) return true;
+
     const all = endpoints(topology);
     const source = all.find(e => e.node.id === sourceId && e.port.name === sourcePort && !e.tag && e.address);
     const target = all.find(e => e.node.id === targetId && e.port.name === targetPort && !e.tag && e.address);
     if (!source || !target || source.address === target.address) return false;
+    if (hasDirectIpv4Adjacency(topology, sourceId, sourcePort, targetId, targetPort)) {
+      return permitsIpsec(target, source.address, target.address) && permitsIpsec(source, target.address, source.address);
+    }
     function direction(start: Endpoint, destination: Endpoint): boolean {
       let current = start;
       const visited = new Set<string>();
@@ -189,7 +192,7 @@ export function hasRoutedVpnUnderlay(topology: Topology, sourceId: string, sourc
         if (visited.has(current.node.id)) return false;
         visited.add(current.node.id);
         const device = current.node.data;
-        if (current.port.vrf || current.port.aclIn || device.bgp || device.ospf || device.nat || device.firewall?.sdwan || device.bundles?.length) return false;
+        if (current.port.vrf || device.bgp || device.ospf || device.nat || device.firewall?.sdwan || device.bundles?.length) return false;
         if (current !== start && (device.kind !== "router" || device.nat || device.bgp || device.ospf || device.vrrp?.length || device.bundles?.length)) return false;
         const interfaces = all.filter(e => e.node.id === current.node.id && e.address && !e.port.vrf);
         const connected = interfaces.filter(e => contains(e, destination.address)).sort((a, b) => b.prefix - a.prefix);
@@ -211,11 +214,14 @@ export function hasRoutedVpnUnderlay(topology: Topology, sourceId: string, sourc
           outgoing = candidates[0];
           nextAddress = route.nextHop;
         }
-        if ((current === start && outgoing !== start) || outgoing.port.aclIn || outgoing.port.natRole) return false;
+        if ((current === start && outgoing !== start) || outgoing.port.natRole) return false;
         const neighbors = all.filter(e => e.node.id !== current.node.id && e.address === nextAddress &&
           e.prefix === outgoing!.prefix && contains(outgoing!, e.address) && contains(e, outgoing!.address) && linkPath(topology, outgoing!, e));
-        if (neighbors.length !== 1 || neighbors[0].port.aclIn || neighbors[0].port.natRole) return false;
-        current = neighbors[0];
+        if (neighbors.length !== 1 || neighbors[0].port.natRole) return false;
+        const neighbor = neighbors[0];
+        // Require IKE, NAT-T and ESP in both directions. ACLs model IPv4 ingress only.
+        if (!permitsIpsec(neighbor, start.address, destination.address)) return false;
+        current = neighbor;
       }
       return endpointKey(current) === endpointKey(destination);
     }
@@ -505,7 +511,7 @@ function supportedSdwan(device: Device, all: Endpoint[]): boolean {
   });
 }
 
-function aclAllows(endpoint: Endpoint, source: string, destination: string, probe: FlowProbe) {
+function aclAllows(endpoint: Endpoint, source: string, destination: string, probe: FlowProbe | { protocol: "esp" }) {
   if (!endpoint.port.aclIn) return true;
   const acl = endpoint.node.data.acls?.find(
     (acl) => acl.name === endpoint.port.aclIn,
@@ -513,10 +519,20 @@ function aclAllows(endpoint: Endpoint, source: string, destination: string, prob
   const rule = acl?.rules.find(
     (rule) =>
       (rule.protocol === "ip" || rule.protocol === probe.protocol) &&
-      (rule.destinationPort === undefined || probe.protocol !== "icmp" && probe.destinationPort === rule.destinationPort) &&
+      (rule.destinationPort === undefined || "destinationPort" in probe && probe.destinationPort === rule.destinationPort) &&
       contains(rule.source, source) && contains(rule.destination, destination),
   );
   return rule?.action === "permit";
+}
+
+/** Require the modeled ingress ACL to allow IKE, NAT-T and ESP. */
+function permitsIpsec(endpoint: Endpoint, source: string, destination: string) {
+  const probes: (FlowProbe | { protocol: "esp" })[] = [
+    { protocol: "udp", sourcePort: 500, destinationPort: 500 },
+    { protocol: "udp", sourcePort: 4500, destinationPort: 4500 },
+    { protocol: "esp" },
+  ];
+  return probes.every(probe => aclAllows(endpoint, source, destination, probe));
 }
 
 /** Limit BGP to reciprocal, directly connected Cisco eBGP sessions. */

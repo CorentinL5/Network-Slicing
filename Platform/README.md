@@ -168,3 +168,8 @@ reverse proxy if it is reserved for container health checks.
 ### V0.7.15 sandbox entitlements
 
 Authenticated `GET /entitlements` returns the sandbox state, collaboration and monitoring flags, and whether billing is disabled (beta). When sandbox billing is configured, the server checks the owner's current Pro state before creating an invitation or reading monitoring reports. Existing project access, invitation acceptance, revocation and exports remain available. No payment is enabled in the default deployment.
+
+
+### V0.7.16 revision review
+
+Apply `sql/006_revision_approvals.sql` after migration 005. The owner can POST `/projects/:id/approval` with `{revision,decision,reference}` where `decision` is `approved` or `rejected`. The reference is a non-secret review identifier. One immutable decision per current revision is stored under RLS. Concurrent updates and decisions use the owner lock. A new revision has no decision until reviewed. GET history includes optional approval; existing collaborators can read it, unauthorized subjects cannot. A review is an owner declaration, not hardware certification.

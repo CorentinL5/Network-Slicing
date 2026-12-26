@@ -51,3 +51,34 @@ test("routed IPsec underlay rejects broken links and unsupported transit", () =>
   other.nodes[2].data.ospf = { process: 1, routerId: "192.0.2.1" };
   assert.equal(hasRoutedVpnUnderlay(other, "a", "port1", "b", "port1"), false);
 });
+
+test("routed IPsec evaluates ingress ACLs for IKE, NAT-T and ESP in both directions", () => {
+  const topology = routedFixture();
+  const router = topology.nodes[2].data;
+  const ingress = router.ports[0];
+  ingress.aclIn = "WAN";
+  const any = { address: "0.0.0.0", prefix: 0 };
+  router.acls = [{ name: "WAN", rules: [
+    { action: "permit", protocol: "udp", destinationPort: 500, source: any, destination: any },
+    { action: "permit", protocol: "udp", destinationPort: 4500, source: any, destination: any },
+  ] }];
+  assert.equal(hasRoutedVpnUnderlay(topology, "a", "port1", "b", "port1"), false);
+  router.acls[0].rules.push({ action: "permit", protocol: "ip", source: any, destination: any });
+  assert.equal(hasRoutedVpnUnderlay(topology, "a", "port1", "b", "port1"), true);
+  router.acls[0].rules.unshift({ action: "deny", protocol: "udp", destinationPort: 500, source: any, destination: any });
+  assert.equal(hasRoutedVpnUnderlay(topology, "a", "port1", "b", "port1"), false);
+});
+
+test("direct IPsec also respects endpoint ingress ACLs", () => {
+  const topology = routedFixture();
+  const a = topology.nodes[0].data, b = topology.nodes[1].data;
+  Object.assign(a.ports[0], { address: "192.0.2.1", prefix: 30 });
+  Object.assign(b.ports[0], { address: "192.0.2.2", prefix: 30 });
+  topology.edges = topology.edges.filter(edge => !edge.id.startsWith("wan-"));
+  topology.edges.push({ id: "direct", source: "a", sourceHandle: "port1", target: "b", targetHandle: "port1" });
+  a.ports[0].aclIn = "BLOCK";
+  a.acls = [{ name: "BLOCK", rules: [] }];
+  assert.equal(hasRoutedVpnUnderlay(topology, "a", "port1", "b", "port1"), false);
+  a.acls[0].rules.push({ action: "permit", protocol: "ip", source: { address: "0.0.0.0", prefix: 0 }, destination: { address: "0.0.0.0", prefix: 0 } });
+  assert.equal(hasRoutedVpnUnderlay(topology, "a", "port1", "b", "port1"), true);
+});

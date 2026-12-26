@@ -1,0 +1,16 @@
+# Optional, sandbox-only billing. Apply migration 002 to an existing database before enabling this overlay.
+services:
+  platform:
+    environment:
+      BILLING_MODE: sandbox
+      PADDLE_MONTHLY_PRICE_ID: ${PADDLE_MONTHLY_PRICE_ID:?Set sandbox monthly price ID}
+      PADDLE_YEARLY_PRICE_ID: ${PADDLE_YEARLY_PRICE_ID:?Set sandbox yearly price ID}
+      PADDLE_CHECKOUT_ORIGIN: ${PADDLE_CHECKOUT_ORIGIN:?Set sandbox checkout origin}
+    secrets:
+      - paddle_sandbox_api_key
+  app-db:
+    volumes:
+      - ../Platform/sql/002_billing_sandbox.sql:/docker-entrypoint-initdb.d/05-billing-sandbox.sql:ro
+secrets:
+  paddle_sandbox_api_key:
+    file: ${PADDLE_SANDBOX_API_KEY_FILE:?Set sandbox API key file}

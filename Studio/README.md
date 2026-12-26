@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.15)
+# Network Studio v7 (0.7.16)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -106,6 +106,16 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Exercices VLAN/connectivité, DHCP et filtrage DMZ avec projets distincts, objectifs, contrôles logiques automatiques et corrections.
 - Personnalisation des dossiers PDF/ZIP par client, référence, technicien et notes. Les données déclarées sont enregistrées dans le projet et liées à sa révision.
 - Inventaires CSV d’équipements, ports, adresses, VLAN, liens, sites, sous-réseaux, baies et accessoires. Téléchargement par fichier ou ZIP et inclusion dans le dossier technique.
+
+### V0.7.16 — Qualification et revues professionnelles
+
+- Qualification CSV par matériel, firmware et capacités, avec résultats de laboratoire importés et références déclarées par le technicien pour la révision exacte.
+- VPN IPsec logique : ACL IPv4 ingress prises en compte sur le WAN routé, IKE, NAT-T et ESP dans les deux sens. Conditions de négociation et délais à tester sur matériel.
+- PAT logique TCP/UDP : allocation déterministe de ports pour un groupe de flux de recette dans le même scénario de panne, collisions et épuisement de la plage modélisée. Les algorithmes réels des constructeurs et la traduction des paquets restent à qualifier.
+- Cisco : changements ciblés de VLAN natif sur trunk explicitement configuré et d'adresse IPv4 sur port routé, avec retour arrière à partir d'une référence analysée.
+- Bibliothèque : regroupement par client et recherche par référence ou technicien. Cloud : décision propriétaire immuable et liée à la révision, visible aux collaborateurs autorisés, export de révision et décision.
+- Préproduction : contrôles DNS/TLS/HTTPS/OIDC et Compose explicites, fraîcheur et intégrité des sauvegardes. Overlay Paddle Sandbox optionnel avec clé en secret. La migration 006 est nécessaire pour les approbations.
+- Chargement différé OIDC, améliorations de focus clavier et des contrôles mobiles, métriques locales de chargement dans le retour de bêta.
 
 ### V0.7.15 — Qualification et bêta professionnelle
 

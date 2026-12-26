@@ -21,6 +21,7 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
   const t = (fr: string, en: string) => language === "fr" ? fr : en;
   const [location, setLocation] = useState<ProjectLocation>("projects");
   const [query, setQuery] = useState("");
+  const [grouping, setGrouping] = useState<"folder" | "client">("folder");
   const [selectedId, setSelectedId] = useState(store.activeProjectId);
   const [folder, setFolder] = useState(store.projects.find(project => project.id === store.activeProjectId)?.folder ?? "");
   const [versionName, setVersionName] = useState("");
@@ -32,8 +33,9 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
   const reference = references.find(item => item.id === comparisonId);
   const comparison = selected && reference ? compareArchitectures(reference.topology, selected.topology) : undefined;
   const normalized = query.trim().toLocaleLowerCase();
-  const filtered = projects.filter(project => `${project.name} ${project.folder ?? ""} ${project.dossier?.client ?? ""}`.toLocaleLowerCase().includes(normalized));
-  const groups = [...new Set(filtered.map(project => project.folder ?? ""))].sort((a, b) => a.localeCompare(b));
+  const filtered = projects.filter(project => `${project.name} ${project.folder ?? ""} ${project.dossier?.client ?? ""} ${project.dossier?.reference ?? ""} ${project.dossier?.technician ?? ""}`.toLocaleLowerCase().includes(normalized));
+  const groupOf = (project: Project) => grouping === "client" ? project.dossier?.client ?? "" : project.folder ?? "";
+  const groups = [...new Set(filtered.map(groupOf))].sort((a, b) => a.localeCompare(b));
   const folders = [...new Set([...store.projects, ...(store.archived ?? []), ...(store.trash ?? [])].flatMap(project => project.folder ? [project.folder] : []))].sort();
   const tabs = [
     { id: "projects" as const, label: t("Actifs", "Active"), icon: FolderOpen },
@@ -60,10 +62,11 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
       {error && <p className="library-error" role="alert">{error}</p>}
       <div className="library-columns">
         <section className="library-list">
-          <label className="library-search"><Search size={16}/><input aria-label={t("Rechercher un projet", "Search projects")} placeholder={t("Projet ou client", "Project or client")} value={query} onChange={event => setQuery(event.target.value)}/></label>
-          {groups.map(group => <section key={group} className="library-folder"><h3><FolderOpen size={16}/>{group || t("Sans dossier", "No folder")}</h3>
-            {filtered.filter(project => (project.folder ?? "") === group).map(project => <button key={project.id} type="button" className={`library-project ${selectedId === project.id ? "selected" : ""}`} aria-pressed={selectedId === project.id} onClick={() => select(project)}>
-              <strong>{project.name}</strong><small>{project.topology.nodes.length} {t("équipements", "devices")} · {project.versions?.length ?? 0} {(project.versions?.length ?? 0) === 1 ? "version" : "versions"}</small>
+          <label className="library-search"><Search size={16}/><input aria-label={t("Rechercher un projet", "Search projects")} placeholder={t("Projet, client, référence", "Project, client, reference")} value={query} onChange={event => setQuery(event.target.value)}/></label>
+          <label>{t("Regrouper par", "Group by")}<select value={grouping} onChange={e => setGrouping(e.target.value as typeof grouping)}><option value="folder">{t("Dossier", "Folder")}</option><option value="client">{t("Client", "Client")}</option></select></label>
+          {groups.map(group => <section key={group} className="library-folder"><h3><FolderOpen size={16}/>{group || (grouping === "client" ? t("Sans client", "No client") : t("Sans dossier", "No folder"))}</h3>
+            {filtered.filter(project => groupOf(project) === group).map(project => <button key={project.id} type="button" className={`library-project ${selectedId === project.id ? "selected" : ""}`} aria-pressed={selectedId === project.id} onClick={() => select(project)}>
+              <strong>{project.name}</strong><small>{project.dossier?.reference && `${project.dossier.reference} · `}{project.topology.nodes.length} {t("équipements", "devices")} · {project.versions?.length ?? 0} {(project.versions?.length ?? 0) === 1 ? "version" : "versions"}</small>
             </button>)}
           </section>)}
           {!filtered.length && <p className="muted">{t("Aucun projet.", "No projects.")}</p>}
@@ -72,6 +75,8 @@ export function ProjectLibrary({ store, close, change, open, backup, blank, erro
           {!selected ? <p className="muted">{t("Sélectionnez un projet.", "Select a project.")}</p> : <>
             <h3>{selected.name}</h3>
             {selected.dossier?.client && <p className="muted">{selected.dossier.client}</p>}
+            {selected.dossier?.reference && <p>{t("Référence", "Reference")} · {selected.dossier.reference}</p>}
+            {selected.dossier?.technician && <p>{t("Technicien", "Technician")} · {selected.dossier.technician}</p>}
             <div className="library-buttons">
               {location === "projects" ? <button className="primary" onClick={() => open(selected.id)}>{t("Ouvrir", "Open")}</button>
                 : <button className="primary" onClick={() => move("projects")}>{t("Restaurer", "Restore")}</button>}

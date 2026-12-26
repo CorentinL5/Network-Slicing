@@ -171,3 +171,19 @@ test("sandbox Pro is checked server-side before a new invitation", async (t) => 
   assert.equal((await invite("alice")).statusCode, 403);
   assert.equal(invites, 1);
 });
+
+test("sandbox lifecycle removes Pro on restriction, permits renewal and permits a new purchase after cancellation", async () => {
+  const { billing, checkouts, purchased } = fixture();
+  const transaction = await billing.checkout("alice", "monthly");
+  checkouts.set(transaction.id, { ...transaction, state: "pro" });
+  assert.equal(await billing.status("alice"), "pro");
+  checkouts.set(transaction.id, { ...transaction, state: "restricted" });
+  assert.equal(await billing.status("alice"), "restricted");
+  await assert.rejects(billing.checkout("alice", "yearly"), BillingConflict);
+  checkouts.set(transaction.id, { ...transaction, state: "pro" });
+  assert.equal(await billing.status("alice"), "pro");
+  checkouts.set(transaction.id, { ...transaction, state: "free", url: "" });
+  assert.equal(await billing.status("alice"), "free");
+  assert.notEqual((await billing.checkout("alice", "yearly")).id, transaction.id);
+  assert.deepEqual(purchased, [prices.monthly, prices.yearly]);
+});

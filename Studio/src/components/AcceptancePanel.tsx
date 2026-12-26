@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLanguage } from "../i18n/Language";
-import { checkServiceDependencies, createFlowTest, flowTestCsv, runFlowTests } from "../network/acceptanceTests";
+import { checkConcurrentPat, checkServiceDependencies, createFlowTest, flowTestCsv, runFlowTests } from "../network/acceptanceTests";
 import type { FlowTest, Topology } from "../network/projects";
 import { checkVpnDesign, checkSdwanUnderlay } from "../network/fortigateWan";
 
@@ -11,6 +11,10 @@ export function AcceptancePanel({ topology, change, download }: { topology: Topo
   const [results, setResults] = useState<ReturnType<typeof runFlowTests> | null>(null);
   const [services, setServices] = useState<ReturnType<typeof checkServiceDependencies> | null>(null);
   const [error, setError] = useState("");
+  const [patIds, setPatIds] = useState<string[]>([]);
+  const [patFirst, setPatFirst] = useState(49152);
+  const [patLast, setPatLast] = useState(65535);
+  const [patResults, setPatResults] = useState<ReturnType<typeof checkConcurrentPat> | null>(null);
   const endpoints = topology.nodes.filter(node => !["switch", "ap"].includes(node.data.kind));
   const name = (id: string) => topology.nodes.find(node => node.id === id)?.data.hostname ?? id;
   const patch = (value: Partial<typeof draft>) => { setDraft(current => ({ ...current, ...value })); setError(""); };
@@ -19,7 +23,7 @@ export function AcceptancePanel({ topology, change, download }: { topology: Topo
     try {
       if ((topology.flowTests?.length ?? 0) >= 100) throw new Error(tr("Limite de 100 contrôles.", "Limit of 100 checks."));
       change({ ...topology, flowTests: [...(topology.flowTests ?? []), createFlowTest(draft)] });
-      patch({ name: "" }); setResults(null); setServices(null);
+      patch({ name: "" }); setResults(null); setServices(null); setPatResults(null);
     } catch (e) { setError((e as Error).message); }
   }
   return <div className="site-manager">
@@ -35,7 +39,14 @@ export function AcceptancePanel({ topology, change, download }: { topology: Topo
     {error && <p className="error" role="alert">{error}</p>}
     <div className="modal-actions"><button className="primary" disabled={!topology.flowTests?.length} onClick={() => setResults(runFlowTests(topology))}>{tr("Exécuter les contrôles", "Run checks")}</button><button className="secondary" disabled={!topology.flowTests?.length} onClick={() => download("RECETTE-FLUX.csv", flowTestCsv(topology))}>{tr("Exporter CSV", "Export CSV")}</button></div>
     {results && <p role="status">{results.filter(item => item.outcome === "pass").length}/{results.length} {tr("contrôles réussis", "checks passed")}</p>}
-    {(topology.flowTests ?? []).map(test => { const result = results?.find(item => item.test.id === test.id); return <article className="settings-card" key={test.id}><div className="card-title"><strong>{test.name}</strong><button className="danger" onClick={() => { change({ ...topology, flowTests: topology.flowTests?.filter(item => item.id !== test.id) }); setResults(null); }}>{tr("Supprimer", "Remove")}</button></div><p>{name(test.source)} → {name(test.target)} · {test.protocol.toUpperCase()}{test.protocol !== "icmp" ? `:${test.destinationPort}` : ""} · {status(test.expected)}</p>{result && <p role="status"><strong>{status(result.outcome)}</strong> · {result.result.message}</p>}</article>; })}
+    {(topology.flowTests ?? []).map(test => { const result = results?.find(item => item.test.id === test.id); return <article className="settings-card" key={test.id}><div className="card-title"><strong>{test.name}</strong><button className="danger" onClick={() => { change({ ...topology, flowTests: topology.flowTests?.filter(item => item.id !== test.id) }); setResults(null); setPatResults(null); setPatIds(current => current.filter(id => id !== test.id)); }}>{tr("Supprimer", "Remove")}</button></div><p>{name(test.source)} → {name(test.target)} · {test.protocol.toUpperCase()}{test.protocol !== "icmp" ? `:${test.destinationPort}` : ""} · {status(test.expected)}</p>{result && <p role="status"><strong>{status(result.outcome)}</strong> · {result.result.message}</p>}</article>; })}
+    <section className="settings-card"><h3>{tr("NAT/PAT simultané", "Concurrent NAT/PAT")}</h3>
+      <p className="muted">{tr("Sélectionnez des recettes TCP ou UDP du même scénario. Chaque flux distinct réserve un port par adresse publique, protocole et traducteur. Le modèle ne simule pas les délais, les sessions réelles ni la réutilisation des ports par le constructeur.", "Select TCP or UDP checks from the same scenario. Each distinct flow reserves a port per public address, protocol and translator. The model excludes timeouts, live sessions and vendor port reuse.")}</p>
+      {(topology.flowTests ?? []).filter(test => test.protocol !== "icmp").map(test => <label key={test.id} className="check"><input type="checkbox" checked={patIds.includes(test.id)} onChange={event => { setPatIds(current => event.target.checked ? [...current, test.id] : current.filter(id => id !== test.id)); setPatResults(null); }}/>{test.name}</label>)}
+      <div className="settings-grid">{([ [tr("Premier port", "First port"), patFirst, setPatFirst], [tr("Dernier port", "Last port"), patLast, setPatLast] ] as const).map(([label, value, update]) => <label key={label}>{label}<input type="number" min={1} max={65535} value={value} onChange={event => { update(Number(event.target.value)); setPatResults(null); }}/></label>)}</div>
+      <button className="secondary" disabled={!patIds.length} onClick={() => { try { setPatResults(checkConcurrentPat(topology, patIds, patFirst, patLast)); setError(""); } catch (e) { setError((e as Error).message); } }}>{tr("Vérifier les ports PAT", "Check PAT ports")}</button>
+      {patResults?.map(item => <p key={item.id} role="status"><strong>{item.name} · {item.status}</strong> {item.publicAddress}{item.translatedPort !== undefined ? `:${item.translatedPort}` : ""}<br/>{item.message}</p>)}
+    </section>
     <section className="settings-card"><h3>{tr("Dépendances des services réseau", "Network service dependencies")}</h3><p className="muted">{tr("Contrôle des fournisseurs déclarés et des chemins IP identifiables. L’écoute du service reste à tester.", "Check declared providers and identifiable IP paths. Verify service availability on the target.")}</p><button className="secondary" onClick={() => setServices(checkServiceDependencies(topology))}>{tr("Analyser les dépendances", "Check dependencies")}</button>{services && (services.length ? services.map((item, index) => <p key={index}><strong>{item.consumer} → {item.provider}</strong> · {item.dependency.reason} · {status(item.status)}<br/>{item.message}</p>) : <p>{tr("Aucune dépendance déclarée.", "No declared dependencies.")}</p>)}</section>
     {(topology.siteLinks?.some(link => link.transport === "vpn") || topology.nodes.some(node => node.data.firewall?.sdwan)) && <section className="settings-card"><h3>{tr("Vérification WAN, VPN et SD-WAN", "WAN, VPN and SD-WAN checks")}</h3><p className="muted">{tr("Contrôle des accès directs déclarés selon la panne sélectionnée. La négociation, le SLA et les politiques des tunnels exigent une recette réelle.", "Check declared direct access paths for the selected failure. Negotiation, SLA and tunnel policies require device testing.")}</p>{[...checkVpnDesign(topology, draft.failureEdge && topology.edges.some(edge => edge.id === draft.failureEdge) ? draft.failureEdge : undefined), ...checkSdwanUnderlay(topology, draft.failureEdge && topology.edges.some(edge => edge.id === draft.failureEdge) ? draft.failureEdge : undefined)].map((item, index) => <p key={index}><strong>{item.device} · {item.subject} · {status(item.status)}</strong><br/>{item.message}</p>)}</section>}
   </div>;

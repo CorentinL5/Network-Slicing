@@ -104,6 +104,7 @@ function parseConfiguration(source: string): Observation {
           line,
         );
       if (mode) record(`${scope}|Mode`, mode[1]);
+      else if (line === "no switchport") record(`${scope}|Mode`, "routed");
       else if (access) record(`${scope}|VLAN access`, access[1]);
       else if (native) record(`${scope}|VLAN natif`, native[1]);
       else if (allowed && vlanList(allowed[1]) !== null)
@@ -118,7 +119,10 @@ function parseConfiguration(source: string): Observation {
         );
       else if (line === "ip address dhcp") record(`${scope}|IPv4`, "DHCP");
       else if (line === "no ip address") record(`${scope}|IPv4`, "Aucune");
-      else if (address) {
+      else if (/^ip address\b|^no ip address\b|^ip unnumbered\b|^vrf forwarding\b|^ip vrf forwarding\b/.test(line) && !address) {
+        ambiguous.add(`${scope}|IPv4`);
+        unsupportedLines++;
+      } else if (address) {
         try {
           ipv4ToNumber(address[1]);
           ipv4ToNumber(address[2]);
@@ -169,7 +173,7 @@ export function reviewCiscoConfiguration(device: Device, source: string) {
       "État administratif",
       port.enabled ? "Activé" : "Désactivé",
     );
-    if (port.mode !== "routed") compare(port.name, "Mode", port.mode);
+    if (port.mode !== "routed" || (device.kind === "switch" && port.address)) compare(port.name, "Mode", port.mode);
     if (port.mode === "access")
       compare(port.name, "VLAN access", String(port.vlan));
     if (port.mode === "trunk") {

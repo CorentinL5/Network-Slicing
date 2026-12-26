@@ -93,6 +93,7 @@ jobs:
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/003_monitoring.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/004_project_members.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/005_dossiers_collaboration.sql
+          docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test < sql/006_revision_approvals.sql
           docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d network_studio_test <<'SQL'
           CREATE ROLE platform_ci LOGIN PASSWORD 'ci_application_only' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
           GRANT network_platform_app TO platform_ci;
@@ -100,6 +101,14 @@ jobs:
       - run: npm test
         env:
           TEST_DATABASE_URL: postgresql://platform_ci:ci_application_only@127.0.0.1:5432/network_studio_test
+      - name: Test offline deployment preflight
+        working-directory: .
+        run: node --test Deployment/tests/preflight.test.mjs
+      - name: Verify packaged Platform validator
+        working-directory: .
+        run: |
+          docker build --target platform -f Deployment/Dockerfile -t network-studio-platform-ci .
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint node network-studio-platform-ci --input-type=module -e 'const {validateTopology}=await import("/repo/Platform/src/topology.ts"); validateTopology({nodes:[],edges:[]});'
   agent:
     runs-on: ubuntu-latest
     defaults:

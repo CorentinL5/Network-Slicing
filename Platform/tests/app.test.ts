@@ -386,3 +386,16 @@ test("collaboration routes validate inputs and pass the authenticated subject", 
     headers: auth("owner") })).statusCode, 404);
   assert.deepEqual(calls.at(-1), ["owner", id, 12]);
 });
+
+test("revision decision API requires an owner and rejects invalid or stale decisions", async (t) => {
+  const id = randomUUID();
+  const repo = { async get(subject: string) { return subject === "owner" ? { role: "owner" } : subject === "editor" ? { role: "editor" } : null; }, async approve(_subject: string, _id: string, revision: number, decision: string, reference: string) { return revision === 1 ? { revision, decision, reference, createdAt: new Date().toISOString() } : null; } } as unknown as ProjectRepository;
+  const app = buildApp({ repository: repo, verifyToken: async token => token });
+  t.after(() => app.close());
+  const post = (actor: string, revision: number, decision: string, reference = "Review") => app.inject({ method: "POST", url: `/projects/${id}/approval`, headers: auth(actor), payload: { revision, decision, reference } });
+  assert.equal((await post("editor", 1, "approved")).statusCode, 404);
+  assert.equal((await post("owner", 1, "other")).statusCode, 400);
+  assert.equal((await post("owner", 1, "approved", "\n")).statusCode, 400);
+  assert.equal((await post("owner", 2, "approved")).statusCode, 409);
+  assert.equal((await post("owner", 1, "approved")).statusCode, 201);
+});

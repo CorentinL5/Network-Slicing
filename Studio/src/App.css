@@ -1725,3 +1725,14 @@ th {
 }
 
 .deferred-panel { position: fixed; z-index: 100; inset: auto 1rem 1rem; margin-inline: auto; width: fit-content; padding: 0.8rem 1.2rem; background: var(--surface, #fff); color: var(--text, #222); border: 1px solid var(--border, #b9b9b9); border-radius: 0.5rem; box-shadow: 0 4px 16px #0002; }
+
+/* Keep revision decisions and controls readable on narrow screens. */
+.cloud-project-list article, .site-link { min-width: 0; overflow-wrap: anywhere; }
+.site-link { flex-wrap: wrap; }
+.site-link small { flex: 1 1 100%; }
+.studio-dialog :focus-visible { outline: 2px solid var(--accent, #b45b35); outline-offset: 3px; }
+@media (max-width: 600px) {
+  .cloud-project-list .modal-actions > button, .cloud-project-list .modal-actions > a { flex: 1 1 42%; }
+  .site-link > span { flex-basis: 100%; }
+  .site-link > button { flex: 1 1 auto; }
+}
