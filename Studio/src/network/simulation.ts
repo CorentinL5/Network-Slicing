@@ -197,7 +197,7 @@ function resolveEndpoints(topology: Topology): Endpoint[] {
   return list;
 }
 
-/** Check a directly connected IPv6 path only. Routed IPv6 is not modeled. */
+/** Logical IPv6 L2 and static routing for modeled hosts and Cisco routers. */
 export function simulateIpv6(
   topology: Topology,
   sourceNodeId: string,
@@ -226,15 +226,60 @@ export function simulateIpv6(
     const targetNode = topology.nodes.find(node => node.id === entry.nodeId)!;
     const targetPort = targetNode.data.ports.find(port => port.name === entry.port)!;
     const targetCidr = parseIpv6Cidr(entry.cidr);
-    if (ipv6Network(target, source.prefix) !== source.network ||
-        ipv6Network(source.address, targetCidr.prefix) !== targetCidr.network)
-      return result("unknown", "Les sous-réseaux diffèrent. Le routage IPv6 et les annonces de routeur ne sont pas simulés.");
-    const endpoint = (node: NetworkNode, port: Port): Endpoint =>
-      ({ node, port, tag: 0, address: "", prefix: 0 });
-    const path = linkPath(topology, endpoint(sourceNode, sourcePort), endpoint(targetNode, targetPort));
-    return path
-      ? result("reachable", "Chemin de niveau 2 disponible selon la topologie.", path)
-      : result("blocked", "Aucun chemin de niveau 2 actif entre ces interfaces.");
+    const endpoint = (node: NetworkNode, port: Port): Endpoint => ({ node, port, tag: 0, address: "", prefix: 0 });
+    const sourceEndpoint = endpoint(sourceNode, sourcePort), targetEndpoint = endpoint(targetNode, targetPort);
+    if (ipv6Network(target, source.prefix) === source.network && ipv6Network(source.address, targetCidr.prefix) === targetCidr.network) {
+      const path = linkPath(topology, sourceEndpoint, targetEndpoint);
+      return path ? result("reachable", "Chemin de niveau 2 disponible selon la topologie.", path) : result("blocked", "Aucun chemin de niveau 2 actif entre ces interfaces.");
+    }
+    if (sourceNode.data.kind !== "pc" && sourceNode.data.vendor !== "cisco" || targetNode.data.kind !== "pc" && targetNode.data.vendor !== "cisco")
+      return result("unknown", "Routage IPv6 : profil non pris en charge dans cette simulation.");
+    const interfaces = topology.nodes.flatMap(node => node.data.ports.filter(port => port.enabled && port.ipv6 && port.mode === "routed")
+      .map(port => ({ endpoint: endpoint(node, port), cidr: parseIpv6Cidr(port.ipv6!) })));
+    const walkIpv6 = (start: Endpoint, finish: Endpoint): SimulationResult => {
+      let current = start, path = [start.node.id];
+      const destination = parseIpv6Cidr(finish.port.ipv6!).address;
+      const seen = new Set<string>();
+      while (current.node.id !== finish.node.id) {
+        if (seen.has(current.node.id)) return result("blocked", "Boucle de routage IPv6.", path);
+        seen.add(current.node.id);
+        const own = interfaces.filter(item => item.endpoint.node.id === current.node.id);
+        const candidates: { out: Endpoint; next: bigint; prefix: number; distance: number }[] = [];
+        if (current.node.data.kind === "pc") {
+          if (!current.port.ipv6Gateway) return result("unknown", "Passerelle IPv6 manquante sur le poste.", path);
+          candidates.push({ out: current, next: parseIpv6(current.port.ipv6Gateway), prefix: 0, distance: 0 });
+        } else if (current.node.data.kind === "router" && current.node.data.vendor === "cisco") {
+          for (const item of own) if (ipv6Network(destination, item.cidr.prefix) === item.cidr.network)
+            candidates.push({ out: item.endpoint, next: destination, prefix: item.cidr.prefix, distance: 0 });
+          for (const route of current.node.data.ipv6Routes ?? []) {
+            const network = parseIpv6Cidr(route.destination), next = parseIpv6(route.nextHop);
+            if (ipv6Network(destination, network.prefix) !== network.network) continue;
+            for (const item of own) if (ipv6Network(next, item.cidr.prefix) === item.cidr.network)
+              candidates.push({ out: item.endpoint, next, prefix: network.prefix, distance: route.distance ?? 1 });
+          }
+        } else return result("unknown", "Routage ou filtrage IPv6 non pris en charge sur cet équipement.", path);
+        candidates.sort((a,b) => b.prefix-a.prefix || a.distance-b.distance);
+        let next: Endpoint | undefined;
+        for (const candidate of candidates) {
+          const local = parseIpv6Cidr(candidate.out.port.ipv6!);
+          if (ipv6Network(candidate.next, local.prefix) !== local.network) continue;
+          const peer = interfaces.find(item => item.cidr.address === candidate.next && item.endpoint.node.id !== current.node.id);
+          if (!peer || ipv6Network(local.address, peer.cidr.prefix) !== peer.cidr.network) continue;
+          const link = linkPath(topology, candidate.out, peer.endpoint);
+          if (link) { next = peer.endpoint; path = [...path, ...link.slice(1)]; break; }
+        }
+        if (!next) return result("blocked", "Aucune route statique ou liaison IPv6 utilisable.", path);
+        current = next;
+      }
+      return result("reachable", "Chemin IPv6 possible.", path);
+    };
+    if (interfaces.some(item => item.endpoint.node.data.ports.some(port => port.ipv6 && port.aclIn))) return result("unknown", "Filtrage IPv6 non simulé.");
+    if (ipv6Inventory(topology).some(item => item.enabled && (item.error || item.duplicate))) return result("unknown", "Adresses IPv6 invalides ou dupliquées.");
+    const outward = walkIpv6(sourceEndpoint, targetEndpoint);
+    if (!outward.reachable) return outward;
+    const back = walkIpv6(targetEndpoint, sourceEndpoint);
+    if (!back.reachable) return { ...back, message: `Trajet retour : ${back.message}` };
+    return result("reachable", "Aller-retour IPv6 statique possible selon le modèle.", outward.path);
   } catch (error) {
     return result("unknown", (error as Error).message);
   }
@@ -347,13 +392,27 @@ export function diagnose(topology: Topology): Diagnostic[] {
   }
   return issues;
 }
-function aclAllows(endpoint: Endpoint, source: string, destination: string) {
+export type FlowProbe = { protocol: "icmp" } | { protocol: "tcp" | "udp"; sourcePort: number; destinationPort: number };
+const pingProbe: FlowProbe = { protocol: "icmp" };
+
+function serviceMatches(service: string, probe: FlowProbe): boolean {
+  const name = service.toUpperCase();
+  if (name === "ALL") return true;
+  if (probe.protocol === "icmp") return name === "PING";
+  const tcp: Record<string, number> = { HTTP: 80, HTTPS: 443, DNS: 53, SSH: 22, SMTP: 25, RDP: 3389 };
+  const udp: Record<string, number> = { DNS: 53, NTP: 123 };
+  return (probe.protocol === "tcp" ? tcp : udp)[name] === probe.destinationPort;
+}
+
+function aclAllows(endpoint: Endpoint, source: string, destination: string, probe: FlowProbe) {
   if (!endpoint.port.aclIn) return true;
   const acl = endpoint.node.data.acls?.find(
     (acl) => acl.name === endpoint.port.aclIn,
   );
   const rule = acl?.rules.find(
     (rule) =>
+      (rule.protocol === "ip" || rule.protocol === probe.protocol) &&
+      (rule.destinationPort === undefined || probe.protocol !== "icmp" && probe.destinationPort === rule.destinationPort) &&
       contains(rule.source, source) && contains(rule.destination, destination),
   );
   return rule?.action === "permit";
@@ -365,6 +424,7 @@ function walk(
   target: Endpoint,
   acceptedFlows: Set<string> = new Set(),
   reply = false,
+  probe: FlowProbe = pingProbe,
 ): SimulationResult {
   let current = start,
     path = [start.node.id];
@@ -414,11 +474,12 @@ function walk(
       const directly = own
         .filter((e) => contains(e, target.address))
         .sort((a, b) => b.prefix - a.prefix);
-      const route = (current.node.data.routes ?? [])
+      const routes = (current.node.data.routes ?? [])
         .filter((r) =>
           contains({ address: r.network, prefix: r.prefix }, target.address),
         )
-        .sort((a, b) => b.prefix - a.prefix)[0];
+        .sort((a, b) => b.prefix - a.prefix || (a.distance ?? (current.node.data.vendor === "fortinet" ? 10 : 1)) - (b.distance ?? (current.node.data.vendor === "fortinet" ? 10 : 1)));
+      const route = routes[0];
       const useConnected =
         directly.length > 0 && (!route || directly[0].prefix >= route.prefix);
       for (const out of useConnected
@@ -436,12 +497,12 @@ function walk(
         );
       if (!hop) {
         if (route) {
-          for (const out of own) {
-            const next = peer(out, route.nextHop);
-            if (next) {
-              hop = { endpoint: out, next };
-              break;
+          for (const candidate of routes.filter(item => item.prefix === route.prefix)) {
+            for (const out of own) {
+              const next = peer(out, candidate.nextHop);
+              if (next) { hop = { endpoint: out, next }; break; }
             }
+            if (hop) break;
           }
           if (!hop)
             return failure(
@@ -450,43 +511,37 @@ function walk(
         }
       }
       if (!hop && current.node.data.ospf) {
-        // Single-area reachability approximation: discover routers that share an active OSPF interface.
-        const queue = own
-          .filter((e) => e.port.ospfArea !== undefined)
-          .map((e) => ({ out: e, first: undefined as Hop | undefined }));
-        const seen = new Set<string>([current.node.id]);
+        // Logical OSPF paths use matching adjacencies. Inter-area transit is restricted to area 0.
+        type Phase = "origin" | "backbone" | "destination";
+        type OspfStep = { out: Endpoint; first?: Hop; phase: Phase };
+        const queue: OspfStep[] = own.filter(e => e.port.ospfArea !== undefined)
+          .map(out => ({ out, phase: out.port.ospfArea === 0 ? "backbone" : "origin" }));
+        const seen = new Set<string>();
         for (let i = 0; i < queue.length && !hop; i++) {
-          const { out, first } = queue[i];
-          for (const remote of all.filter(
-            (e) =>
-              e.node.data.ospf &&
-              e.port.ospfArea === out.port.ospfArea &&
-              e.address &&
-              contains(out, e.address) &&
-              contains(e, out.address) &&
-              e.prefix === out.prefix &&
-              !seen.has(e.node.id),
-          )) {
+          const { out, first, phase } = queue[i];
+          const key = `${endpointKey(out)}:${phase}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          for (const remote of all.filter(e => e.node.id !== out.node.id && e.node.id !== current.node.id &&
+            e.node.data.ospf && e.port.ospfArea === out.port.ospfArea && e.address &&
+            contains(out, e.address) && contains(e, out.address) && e.prefix === out.prefix)) {
             if (!linkPath(topology, out, remote)) continue;
-            seen.add(remote.node.id);
-            const candidate = first ?? { endpoint: out, next: remote };
-            const interfaces = all.filter(
-              (e) => e.node.id === remote.node.id && e.address,
-            );
-            if (
-              interfaces.some(
-                (e) =>
-                  e.port.ospfArea === out.port.ospfArea &&
-                  contains(e, target.address),
-              )
-            ) {
-              hop = candidate;
-              break;
+            const firstHop = first ?? { endpoint: out, next: remote };
+            const interfaces = all.filter(e => e.node.id === remote.node.id && e.address && e.port.ospfArea !== undefined);
+            const backbone = interfaces.some(e => e.port.ospfArea === 0);
+            for (const endpoint of interfaces) {
+              const area = endpoint.port.ospfArea!;
+              let nextPhase: Phase = phase;
+              if (area !== out.port.ospfArea) {
+                if (!backbone || phase === "destination") continue;
+                if (area === 0) nextPhase = "backbone";
+                else if (out.port.ospfArea === 0 || phase === "origin") nextPhase = "destination";
+                else continue;
+              }
+              if (contains(endpoint, target.address)) { hop = firstHop; break; }
+              queue.push({ out: endpoint, first: firstHop, phase: nextPhase });
             }
-            for (const e of interfaces.filter(
-              (e) => e.port.ospfArea === out.port.ospfArea,
-            ))
-              queue.push({ out: e, first: candidate });
+            if (hop) break;
           }
         }
       }
@@ -527,12 +582,12 @@ function walk(
             matches(p.source, start.address) &&
             matches(p.destination, target.address) &&
             p.services.some((service) =>
-              ["ALL", "PING"].includes(service.toUpperCase()),
+              serviceMatches(service, probe),
             ),
         );
         if (!rule || rule.action !== "accept")
           return failure(
-            `${current.node.data.hostname} : ICMP refusé par la politique de sécurité.`,
+            `${current.node.data.hostname} : ${probe.protocol.toUpperCase()} refusé par la politique de sécurité.`,
           );
         if (rule.nat)
           return failure(
@@ -553,19 +608,21 @@ function walk(
         `${hop.next.node.data.hostname} : accès local au pare-feu non simulé.`,
         "unknown",
       );
-    if (!aclAllows(hop.next, start.address, target.address))
+    if (!aclAllows(hop.next, start.address, target.address, probe))
       return failure(
-        `${hop.next.node.data.hostname} : paquet ICMP bloqué par une ACL.`,
+        `${hop.next.node.data.hostname} : paquet ${probe.protocol.toUpperCase()} bloqué par une ACL.`,
       );
     current = hop.next;
   }
 }
-export function simulatePing(
+export function simulateFlow(
   topology: Topology,
   sourceId: string,
   targetId: string,
+  probe: FlowProbe,
 ): SimulationResult {
   try {
+    if (probe.protocol !== "icmp" && [probe.sourcePort, probe.destinationPort].some(port => !Number.isInteger(port) || port < 1 || port > 65535)) throw new Error("Ports TCP/UDP invalides.");
     const invalid = diagnose(topology).find(
       (issue) => issue.severity === "error",
     );
@@ -588,6 +645,7 @@ export function simulatePing(
           "Sélectionnez deux équipements distincts avec une IPv4 active (statique ou DHCP).",
       };
     const unsupported = topology.nodes.flatMap(({ data }) => [
+      ...(probe.protocol !== "icmp" && data.firewall?.vips.length ? [`${data.hostname} (VIP)`] : []),
       ...(data.nat ? [`${data.hostname} (NAT Cisco)`] : []),
       ...(data.bgp ? [`${data.hostname} (BGP)`] : []),
       ...(data.vrrp?.length ? [`${data.hostname} (VRRP)`] : []),
@@ -603,7 +661,7 @@ export function simulatePing(
           : [],
       ),
     );
-    if (ospfAreas.size > 1) unsupported.push("OSPF multi-aire");
+    if (ospfAreas.size > 1 && !ospfAreas.has(0)) unsupported.push("OSPF multi-aire sans backbone 0");
     if (unsupported.length)
       return {
         reachable: false,
@@ -612,15 +670,16 @@ export function simulatePing(
         message: `Technologies non prises en charge par cette simulation : ${unsupported.join(", ")}.`,
       };
     const acceptedFlows = new Set<string>();
-    const outward = walk(topology, all, source, target, acceptedFlows);
+    const outward = walk(topology, all, source, target, acceptedFlows, false, probe);
     if (!outward.reachable) return outward;
-    const back = walk(topology, all, target, source, acceptedFlows, true);
+    const replyProbe: FlowProbe = probe.protocol === "icmp" ? probe : { protocol: probe.protocol, sourcePort: probe.destinationPort, destinationPort: probe.sourcePort };
+    const back = walk(topology, all, target, source, acceptedFlows, true, replyProbe);
     if (!back.reachable)
       return { ...back, message: `Trajet retour : ${back.message}` };
     return {
       ...outward,
       status: "reachable",
-      message: `ICMP ${source.address} → ${target.address} : aller-retour possible.`,
+      message: `${probe.protocol.toUpperCase()} ${source.address} → ${target.address}${probe.protocol === "icmp" ? "" : `:${probe.destinationPort}`} : aller-retour logique possible.`,
     };
   } catch (e) {
     return {
@@ -632,23 +691,29 @@ export function simulatePing(
   }
 }
 
+export function simulatePing(topology: Topology, sourceId: string, targetId: string): SimulationResult {
+  return simulateFlow(topology, sourceId, targetId, pingProbe);
+}
+
 export function simulateLinkFailure(
   topology: Topology,
   sourceId: string,
   targetId: string,
   edgeId: string,
+  probe: FlowProbe = pingProbe,
 ) {
   if (!topology.edges.some((edge) => edge.id === edgeId))
     throw new Error("Liaison introuvable.");
   return {
-    before: simulatePing(topology, sourceId, targetId),
-    after: simulatePing(
+    before: simulateFlow(topology, sourceId, targetId, probe),
+    after: simulateFlow(
       {
         ...topology,
         edges: topology.edges.filter((edge) => edge.id !== edgeId),
       },
       sourceId,
       targetId,
+      probe,
     ),
   };
 }

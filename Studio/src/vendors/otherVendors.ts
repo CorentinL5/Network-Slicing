@@ -6,6 +6,7 @@ import {
   type Port,
   type VendorAdapter,
 } from "../network/model.ts";
+import { validateHost, validateNetwork, validateRouteDistance, ensureAdvancedSupport } from "../network/validation.ts";
 import { hasValidGenericPorts } from "../network/portLayouts.ts";
 
 function makePort(name: string, mode: Port["mode"]): Port {
@@ -21,12 +22,13 @@ function makePort(name: string, mode: Port["mode"]): Port {
 }
 
 function validateDevice(device: Device, vendor: string, kind: DeviceKind) {
+  ensureAdvancedSupport(device);
   if (device.vendor !== vendor || device.kind !== kind)
     throw new Error("Profil d’équipement incompatible.");
   if (!/^[a-zA-Z][a-zA-Z0-9-]{0,62}$/.test(device.hostname))
     throw new Error("Nom d’équipement invalide.");
   if (
-    device.routes?.length ||
+    (device.routes?.length && vendor !== "mikrotik") ||
     device.dhcpPools?.length ||
     device.ospf ||
     device.acls?.length ||
@@ -413,12 +415,15 @@ export const mikrotikAdapter: VendorAdapter = {
         `/interface ethernet set [find default-name=${port.name}] disabled=${port.enabled ? "no" : "yes"}`,
       );
       if (port.address) {
-        ipv4ToNumber(port.address);
-        subnetMask(port.prefix);
+        validateHost(port.address, port.prefix);
         lines.push(
           `/ip address add address=${port.address}/${port.prefix} interface=${port.name} disabled=${port.enabled ? "no" : "yes"}`,
         );
       }
+    }
+    for (const route of device.routes ?? []) {
+      validateNetwork(route.network, route.prefix); ipv4ToNumber(route.nextHop); validateRouteDistance(route.distance);
+      lines.push(`/ip route add dst-address=${route.network}/${route.prefix} gateway=${route.nextHop}${route.distance !== undefined ? ` distance=${route.distance}` : ""}`);
     }
     return {
       filename: `${device.hostname}.rsc`,

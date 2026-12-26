@@ -1,5 +1,6 @@
 import { useLanguage } from "../i18n/Language";
 import type { Device, FirewallSettings } from "../network/model";
+import { fortigateSdwanProcedure, fortigateVpnProcedure } from "../vendors/fortigate";
 
 type Field<T> = {
   key: keyof T;
@@ -128,6 +129,7 @@ export function FortiGateSettings({
     objectNames = ["all", ...fw.objects.map((object) => object.name)],
     destinationNames = [...objectNames, ...fw.vips.map((vip) => vip.name)];
   const service = device.services ?? {};
+  const wans = device.ports.filter(p => p.enabled && p.address && p.zone === "wan");
   const setService = (patch: Partial<typeof service>) =>
     change({ services: { ...service, ...patch } });
   return (
@@ -265,6 +267,17 @@ export function FortiGateSettings({
           { key: "remotePrefix", label: "Préfixe distant", number: true },
         ]}
       />
+      {fw.vpn.length > 0 && <details className="settings-section">
+        <summary>{t("Mise en service IPsec sur les deux sites")}</summary>
+        {fw.vpn.map(v => <p key={v.name}>{v.name} · {v.interface} · {v.remoteGateway || "?"} · {v.localNetwork}/{v.localPrefix} ↔ {v.remoteNetwork || "?"}/{v.remotePrefix}</p>)}
+        <ol>{fortigateVpnProcedure.map((step, i) => <li key={i}>{t(step)}</li>)}</ol>
+      </details>}
+      {wans.length >= 2 && <details className="settings-section">
+        <summary>{t("Guide SD-WAN multi-WAN")}</summary>
+        <p>{wans.map(p => `${p.name} (${p.address}/${p.prefix})`).join(" · ")}</p>
+        <p>{t("Le script conserve les routes et règles physiques. Adaptez-les avant la migration vers SD-WAN.")}</p>
+        <ol>{fortigateSdwanProcedure.map((step, i) => <li key={i}>{t(step)}</li>)}</ol>
+      </details>}
       <details className="settings-section">
         <summary>{t("Services de gestion")}</summary>
         <label className="check">

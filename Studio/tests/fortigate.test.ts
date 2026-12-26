@@ -142,3 +142,44 @@ test("FortiOS rejects injection, unsupported options and invalid references", ()
   };
   assert.throws(() => fortigateAdapter.generate(d));
 });
+
+test("FortiGate guides both IPsec peers and dual WAN without exporting secrets or SD-WAN commands", () => {
+  const d = fixture();
+  d.ports[3].address = "198.51.100.1";
+  d.ports[3].zone = "wan";
+  d.ports[3].enabled = true;
+  d.firewall = {objects:[], policies:[], vips:[], relays:[], vpn:[{
+    name:"Branch", interface:"port2", remoteGateway:"198.51.100.20",
+    localNetwork:"192.168.10.0", localPrefix:24, remoteNetwork:"10.20.0.0", remotePrefix:24,
+  }]};
+  const result = fortigateAdapter.generate(d);
+  assert.match(result.instructions!, /site A 192\.168\.10\.0\/24, site B 10\.20\.0\.0\/24/);
+  assert.match(result.instructions!, /inversez exactement les sélecteurs/);
+  assert.match(result.instructions!, /Performance SLAs/);
+  assert.match(result.text, /# SD-WAN/);
+  assert.doesNotMatch(result.text, /^config system sdwan/m);
+  assert.doesNotMatch(result.text, /^\s*set (?:psksecret|auth-pwd|priv-pwd)/m);
+});
+
+test("FortiGate rejects unsafe or conflicting IPsec endpoint and selector data", () => {
+  const d = fixture();
+  const vpn = {name:"Branch",interface:"port2",remoteGateway:"198.51.100.20",localNetwork:"192.168.10.0",localPrefix:24,remoteNetwork:"10.20.0.0",remotePrefix:24};
+  d.firewall = {objects:[],policies:[],vips:[],relays:[],vpn:[vpn]};
+  for (const patch of [
+    {remoteGateway:"127.0.0.1"}, {remoteGateway:"203.0.113.1"},
+    {interface:"port1"}, {remoteNetwork:"192.168.10.0"},
+    {remoteNetwork:"192.168.20.0"}, {localNetwork:"192.168.10.1"},
+    {remoteGateway:"10.20.0.1"}, {remoteNetwork:"0.0.0.0",remotePrefix:0},
+  ]) {
+    Object.assign(vpn, {name:"Branch",interface:"port2",remoteGateway:"198.51.100.20",localNetwork:"192.168.10.0",localPrefix:24,remoteNetwork:"10.20.0.0",remotePrefix:24}, patch);
+    assert.throws(() => fortigateAdapter.generate(d));
+  }
+});
+
+test("FortiGate emits optional administrative route distance and rejects invalid values", () => {
+  const d = fixture();
+  d.routes = [{network:"0.0.0.0",prefix:0,nextHop:"203.0.113.254",distance:200}];
+  assert.match(fortigateAdapter.generate(d).text, /set distance 200/);
+  d.routes[0].distance = 255;
+  assert.throws(() => fortigateAdapter.generate(d), /Distance/);
+});

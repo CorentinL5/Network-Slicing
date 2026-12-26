@@ -17,7 +17,9 @@ export interface StaticRoute {
   network: string;
   prefix: number;
   nextHop: string;
+  distance?: number;
 }
+export interface Ipv6StaticRoute { destination: string; nextHop: string; distance?: number; }
 export interface DhcpPool extends Address {
   name: string;
   gateway: string;
@@ -31,7 +33,8 @@ export interface Ospf {
 }
 export interface AclRule {
   action: "permit" | "deny";
-  protocol: "ip" | "icmp";
+  protocol: "ip" | "icmp" | "tcp" | "udp";
+  destinationPort?: number;
   source: Address;
   destination: Address;
 }
@@ -116,6 +119,7 @@ export interface Port {
   gateway?: string;
   dhcp?: boolean;
   ipv6?: string;
+  ipv6Gateway?: string;
   subinterfaces?: Subinterface[];
   ospfArea?: number;
   natRole?: "inside" | "outside";
@@ -149,6 +153,7 @@ export interface Device extends Record<string, unknown> {
   bgp?: Bgp;
   vrrp?: Vrrp[];
   routes?: StaticRoute[];
+  ipv6Routes?: Ipv6StaticRoute[];
   dhcpPools?: DhcpPool[];
   ospf?: Ospf;
   acls?: AccessList[];

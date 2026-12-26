@@ -41,6 +41,30 @@ function unique(values: string[], label: string) {
     throw new Error(`${label} en double.`);
 }
 
+function vpnEndpoint(value: string) {
+  ip(value);
+  const first = Number(value.split(".")[0]);
+  if (first === 0 || first === 127 || first >= 224)
+    throw new Error(`Adresse de pair IPsec invalide : ${value}`);
+  return value;
+}
+
+export const fortigateVpnProcedure = [
+  "Sur les deux sites, sauvegardez la configuration et conservez un accès d’administration hors du tunnel.",
+  "Dans VPN > IPsec Wizard, créez un VPN Site to Site avec une clé partagée saisie séparément sur chaque équipement. Choisissez l’interface WAN et l’adresse joignable du pair. Si un NAT existe en amont, vérifiez l’accessibilité IKE et NAT-T avec l’administrateur réseau.",
+  "Sur le site A, définissez le sélecteur local comme réseau A et le distant comme réseau B. Sur le site B, inversez exactement les sélecteurs. Configurez des propositions IKE/IPsec compatibles, l’authentification, les identifiants et les durées de vie sur les deux pairs.",
+  "Sur chaque site, ajoutez une route vers le réseau distant via le tunnel et des règles explicites LAN vers tunnel et tunnel vers LAN pour les seuls services nécessaires. Désactivez le NAT entre sites sauf besoin validé. Vérifiez le chemin retour et prévoyez une route de rejet de secours si le tunnel tombe, sans détour par la route par défaut.",
+  "Depuis un hôte de chaque réseau, testez un service autorisé dans les deux sens et un service interdit. Vérifiez les compteurs des règles et les journaux. Dans VPN Monitor ou avec diagnose vpn ike gateway list et diagnose vpn tunnel list, vérifiez les associations IKE et IPsec et les compteurs. Ne partagez pas les sorties contenant des secrets.",
+];
+
+export const fortigateSdwanProcedure = [
+  "Sauvegardez la configuration et préparez un accès d’administration hors bande. Vérifiez les adresses et passerelles de chaque accès WAN.",
+  "Dans Network > SD-WAN, créez ou sélectionnez une zone SD-WAN et ajoutez les interfaces WAN comme membres avec leurs passerelles. Avant la migration, repérez les routes et règles qui utilisent directement ces ports.",
+  "Dans Performance SLAs, choisissez une cible de contrôle joignable par chaque lien et configurez les seuils adaptés au service. Activez la mise à jour des routes statiques si elle correspond au comportement voulu. Définissez la règle de sélection et la priorité des membres.",
+  "Dans Network > Static Routes, créez la route par défaut vers la zone SD-WAN. Adaptez les règles de sortie pour utiliser cette zone et le NAT requis. Vérifiez les anciennes routes et règles avant de les retirer pour éviter une coupure.",
+  "Contrôlez les SLA et la route active. Pendant une fenêtre de maintenance, simulez la perte de chaque lien, vérifiez la continuité et le retour au lien prévu. Le basculement peut interrompre les sessions existantes.",
+];
+
 export const fortigateAdapter: VendorAdapter = {
   id: "fortinet",
   name: "Fortinet FortiGate / FortiOS 7.4",
@@ -79,6 +103,8 @@ export const fortigateAdapter: VendorAdapter = {
       device.bgp ||
       device.vrrp?.length ||
       device.acls?.length ||
+      device.ipv6Routes?.length ||
+      device.management ||
       device.nat ||
       device.stp ||
       device.bundles?.length ||
@@ -111,6 +137,7 @@ export const fortigateAdapter: VendorAdapter = {
       if (
         p.mode !== "routed" ||
         p.subinterfaces?.length ||
+        p.nativeVlan !== undefined ||
         p.ipv6 ||
         p.gateway ||
         p.aclIn ||
@@ -163,6 +190,8 @@ export const fortigateAdapter: VendorAdapter = {
       device.routes.forEach((r, i) => {
         validateNetwork(ip(r.network), r.prefix);
         ip(r.nextHop);
+        if (r.distance !== undefined && (!Number.isInteger(r.distance) || r.distance < 1 || r.distance > 254))
+          throw new Error("Distance administrative invalide : utilisez un entier de 1 à 254.");
         const ports = connected(r.nextHop);
         if (ports.length !== 1)
           throw new Error(
@@ -173,6 +202,7 @@ export const fortigateAdapter: VendorAdapter = {
           `  set dst ${r.network} ${subnetMask(r.prefix)}`,
           `  set gateway ${r.nextHop}`,
           `  set device ${portRef(ports[0].name)}`,
+          ...(r.distance === undefined ? [] : [`  set distance ${r.distance}`]),
           " next",
         );
       });
@@ -375,16 +405,34 @@ export const fortigateAdapter: VendorAdapter = {
         lines.push(
           "# Ajouter les routes et règles du tunnel après sa création.",
         );
-        for (const v of fw.vpn) {
+        const overlaps = (a: {address: string; prefix: number}, b: {address: string; prefix: number}) =>
+          contains(a, b.address) || contains(b, a.address);
+        for (const [index, v] of fw.vpn.entries()) {
           requireName(v.name);
           portRef(v.interface);
-          ip(v.remoteGateway);
+          vpnEndpoint(v.remoteGateway);
           validateNetwork(ip(v.localNetwork), v.localPrefix);
           validateNetwork(ip(v.remoteNetwork), v.remotePrefix);
+          const wan = device.ports.find(p => p.name === v.interface)!;
+          if (!wan.enabled || !wan.address || (wan.zone && wan.zone !== "wan"))
+            throw new Error(`VPN ${v.name} : sélectionnez une interface WAN active avec une adresse IPv4.`);
+          if (device.ports.some(p => p.address === v.remoteGateway))
+            throw new Error(`VPN ${v.name} : le pair est une adresse locale.`);
+          const local = {address: v.localNetwork, prefix: v.localPrefix};
+          const remote = {address: v.remoteNetwork, prefix: v.remotePrefix};
+          if (!v.localPrefix || !v.remotePrefix || overlaps(local, remote))
+            throw new Error(`VPN ${v.name} : les sélecteurs doivent être distincts, sans chevauchement ni route par défaut.`);
+          if (contains(local, v.remoteGateway) || contains(remote, v.remoteGateway))
+            throw new Error(`VPN ${v.name} : l’adresse du pair doit rester hors des sélecteurs protégés.`);
+          if (device.ports.some(p => p.enabled && p.address && overlaps(remote, p)))
+            throw new Error(`VPN ${v.name} : le réseau distant chevauche un réseau connecté.`);
+          if (fw.vpn.slice(0, index).some(other => overlaps(remote, {address: other.remoteNetwork, prefix: other.remotePrefix})))
+            throw new Error(`VPN ${v.name} : réseaux distants de tunnels en conflit.`);
           lines.push(
             `# VPN ${v.name} : interface ${v.interface}, pair ${v.remoteGateway}, local ${v.localNetwork}/${v.localPrefix}, distant ${v.remoteNetwork}/${v.remotePrefix}.`,
           );
         }
+        lines.push(...fortigateVpnProcedure.map((step, i) => `# VPN ${i + 1}. ${step}`));
       }
     }
     if (device.services?.ntp) {
@@ -409,7 +457,13 @@ export const fortigateAdapter: VendorAdapter = {
     let instructions =
       "FortiOS 7.4. Utilisez une configuration de test sauvegardée. Les zones sont des étiquettes de conception : les règles utilisent les interfaces physiques. Les règles suivent l’ordre indiqué. Vérifiez les ID et l’ordre des règles sur un équipement existant. Les règles de refus finales couvrent les paires de ports actifs. Pour chaque VPN, créez un tunnel IPsec site à site dans le GUI avec les réseaux indiqués, une clé partagée saisie localement et des paramètres IKE compatibles avec le pair. Ajoutez les routes et règles du tunnel après sa création. Documentation : https://docs.fortinet.com/document/fortigate/7.4.0/cli-reference/59620/config-system-dhcp-server";
     for (const vpn of device.firewall?.vpn ?? [])
-      instructions += `\n\nVPN ${vpn.name} — étapes guidées :\n1. Dans VPN > IPsec Wizard, choisissez un tunnel site-à-site ou Custom selon la version.\n2. Affectez l’interface ${vpn.interface} et la passerelle distante ${vpn.remoteGateway}. Utilisez l’adresse réelle fournie par le site distant.\n3. Choisissez des paramètres IKEv2 compatibles, des algorithmes de chiffrement modernes et un secret partagé fort saisi localement sur les deux équipements.\n4. Définissez les sélecteurs Phase 2 locaux ${vpn.localNetwork}/${vpn.localPrefix} et distants ${vpn.remoteNetwork}/${vpn.remotePrefix}; inversez-les sur le pair.\n5. Ajoutez une route pour le réseau distant via l’interface IPsec et des politiques dans les deux sens limitées aux services nécessaires, sans NAT entre sites.\n6. Vérifiez get vpn ipsec tunnel summary et la connectivité autorisée entre les sites. Ne modifiez pas les règles existantes sans sauvegarde. Documentation : https://docs.fortinet.com/document/fortigate/7.4.11/administration-guide/806643/vpn-security-policies`;
+      instructions += `\n\nVPN ${vpn.name} — WAN ${vpn.interface}, pair ${vpn.remoteGateway}, site A ${vpn.localNetwork}/${vpn.localPrefix}, site B ${vpn.remoteNetwork}/${vpn.remotePrefix}.\n` + fortigateVpnProcedure.map((step, i) => `${i + 1}. ${step}`).join("\n") + "\nDocumentation : https://docs.fortinet.com/document/fortigate/7.4.10/administration-guide/913287/basic-site-to-site-vpn-with-pre-shared-key";
+    const wans = device.ports.filter(p => p.enabled && p.address && p.zone === "wan");
+    if (wans.length >= 2) {
+      const notice = `SD-WAN manuel (${wans.map(p => p.name).join(", ")}) : le script conserve les routes et règles physiques. Adaptez-les avant toute migration vers SD-WAN.`;
+      lines.push(`# ${notice}`, ...fortigateSdwanProcedure.map((step, i) => `# SD-WAN ${i + 1}. ${step}`));
+      instructions += `\n\n${notice}\n` + fortigateSdwanProcedure.map((step, i) => `${i + 1}. ${step}`).join("\n") + "\nDocumentation : https://docs.fortinet.com/document/fortigate/7.4.3/administration-guide/723056/link-monitoring-and-failover";
+    }
     if (device.services?.snmp) {
       const { manager, username } = device.services.snmp;
       ip(manager);

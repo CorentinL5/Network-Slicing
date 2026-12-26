@@ -31,7 +31,7 @@ export function Ipv6Planner({ topology, onChange }: { topology: Topology; onChan
         if (address === 0n || (address >> 120n) === 255n) throw new Error("Une interface exige une adresse unicast utilisable.");
       }
       onChange({ ...topology, nodes: topology.nodes.map(node => node.id !== current.nodeId ? node : {
-        ...node, data: { ...node.data, ports: node.data.ports.map(port => port.name !== current.port ? port : { ...port, ipv6: value || undefined }) },
+        ...node, data: { ...node.data, ports: node.data.ports.map(port => port.name !== current.port ? port : { ...port, ipv6: value || undefined, ...(value ? {} : { ipv6Gateway: undefined }) }) },
       }) });
       setCidr(value);
       setMessage("Adresse enregistrée dans le projet.");
@@ -60,13 +60,13 @@ export function Ipv6Planner({ topology, onChange }: { topology: Topology; onChan
     {inventory.length ? <ul>{inventory.map(entry => <li key={JSON.stringify([entry.nodeId, entry.port])}>
       {entry.device} · {entry.port} · {entry.cidr} {entry.enabled ? "" : "(désactivée)"} {entry.error ?? (entry.duplicate ? "Doublon avec " + entry.duplicate : entry.network)} {entry.linkLocal ? "(portée locale au lien)" : ""}
     </li>)}</ul> : <p>{t("Aucune adresse IPv6.")}</p>}
-    <h4>{t("Vérifier un chemin local")}</h4>
+    <h4>{t("Vérifier un chemin IPv6")}</h4>
     <label>{t("Adresse cible")} <input value={target} onChange={event => setTarget(event.target.value)} placeholder="2001:db8::2" /></label>
     <button disabled={!current || !target.trim()} onClick={() => {
       if (!current) return;
       const result = simulateIpv6(topology, current.nodeId, current.port, target);
       setMessage(result.message + (result.path.length ? " · " + result.path.join(" → ") : ""));
     }}>{t("Vérifier depuis l’interface choisie")}</button>
-    <p>{t("Le contrôle utilise les liens et VLAN du projet. Le routage IPv6, les annonces de routeur et DHCPv6 ne sont pas simulés.")}</p>
+    <p>{t("Le contrôle utilise les liens, VLAN et routes statiques IPv6 Cisco du projet. Les annonces de routeur, DHCPv6 et les politiques IPv6 restent à vérifier séparément.")}</p>
   </section>;
 }

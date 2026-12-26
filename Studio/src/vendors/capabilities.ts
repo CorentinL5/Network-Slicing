@@ -139,8 +139,8 @@ const declarations: Record<
   mikrotik: {
     router: {
       output: "cli",
-      features: routerFeatures,
-      note: "RouterOS 7, quatre ports Ethernet routés génériques.",
+      features: { ...routerFeatures, staticRoutes: "generated" },
+      note: "RouterOS 7, quatre ports Ethernet routés et routes IPv4 statiques. Configuration initiale à qualifier.",
     },
   },
   fortinet: {

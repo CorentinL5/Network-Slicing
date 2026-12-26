@@ -7,9 +7,11 @@ import {
   type Port,
   type VendorAdapter,
 } from "../network/model.ts";
+import { parseIpv6, parseIpv6Cidr, formatIpv6 } from "../network/ipv6.ts";
 import { canResizePorts, hasValidGenericPorts } from "../network/portLayouts.ts";
 import {
   validateHost,
+  validateRouteDistance,
   validateNetwork,
   validateIpv6,
   validIdentifier,
@@ -176,6 +178,7 @@ function routerLines(device: Device, p: Port) {
   return lines;
 }
 function generate(device: Device) {
+  if (device.ports.some(port => port.ipv6Gateway)) throw new Error("Passerelle IPv6 sur interface Cisco non prise en charge : utilisez une route statique.");
   if (device.kind !== "switch" && device.kind !== "router")
     throw new Error("Ce profil ne génère pas de configuration Cisco IOS.");
   if (canResizePorts(device) && !hasValidGenericPorts(device))
@@ -235,7 +238,7 @@ function generate(device: Device) {
   const isSwitch = device.kind === "switch";
   if (isSwitch) {
     if (
-      device.routes?.length ||
+      device.routes?.length || device.ipv6Routes?.length ||
       device.dhcpPools?.length ||
       device.ospf ||
       device.acls?.length ||
@@ -343,7 +346,7 @@ function generate(device: Device) {
       throw new Error(
         "Le profil routeur ne prend pas en charge STP ou EtherChannel.",
       );
-    if (device.ports.some((p) => p.ipv6)) lines.push("ipv6 unicast-routing");
+    if (device.ports.some((p) => p.ipv6) || device.ipv6Routes?.length) lines.push("ipv6 unicast-routing");
     if (device.ospf) {
       const { process, routerId } = device.ospf;
       if (!Number.isInteger(process) || process < 1 || process > 65535)
@@ -365,13 +368,14 @@ function generate(device: Device) {
       for (const rule of acl.rules) {
         if (
           !["permit", "deny"].includes(rule.action) ||
-          !["ip", "icmp"].includes(rule.protocol)
+          !["ip", "icmp", "tcp", "udp"].includes(rule.protocol) ||
+          (rule.destinationPort !== undefined && (!["tcp", "udp"].includes(rule.protocol) || !Number.isInteger(rule.destinationPort) || rule.destinationPort < 1 || rule.destinationPort > 65535))
         )
           throw new Error("Règle ACL invalide.");
         validateNetwork(rule.source.address, rule.source.prefix);
         validateNetwork(rule.destination.address, rule.destination.prefix);
         lines.push(
-          ` ${rule.action} ${rule.protocol} ${rule.source.address} ${wildcard(rule.source.prefix)} ${rule.destination.address} ${wildcard(rule.destination.prefix)}`,
+          ` ${rule.action} ${rule.protocol} ${rule.source.address} ${wildcard(rule.source.prefix)} ${rule.destination.address} ${wildcard(rule.destination.prefix)}${rule.destinationPort !== undefined ? ` eq ${rule.destinationPort}` : ""}`,
         );
       }
       lines.push(" exit");
@@ -454,9 +458,24 @@ function generate(device: Device) {
   for (const route of device.routes ?? []) {
     validateNetwork(route.network, route.prefix);
     ipv4ToNumber(route.nextHop);
+    validateRouteDistance(route.distance);
     lines.push(
-      `ip route ${route.network} ${subnetMask(route.prefix)} ${route.nextHop}`,
+      `ip route ${route.network} ${subnetMask(route.prefix)} ${route.nextHop}${route.distance !== undefined ? ` ${route.distance}` : ""}`,
     );
+  }
+  for (const route of device.ipv6Routes ?? []) {
+    validateRouteDistance(route.distance);
+    const destination = parseIpv6Cidr(route.destination);
+    const next = parseIpv6(route.nextHop);
+    if (destination.network !== destination.address || next === 0n || (next >> 120n) === 255n || (next >> 118n) === 0x3fan)
+      throw new Error("Route IPv6 : préfixe aligné et prochain saut unicast global requis.");
+    const reachable = device.ports.some(port => {
+      if (!port.enabled || !port.ipv6) return false;
+      const subnet = parseIpv6Cidr(port.ipv6);
+      return next >= subnet.network && next <= subnet.last && next !== subnet.address;
+    });
+    if (!reachable) throw new Error("Route IPv6 : le prochain saut doit être directement joignable sur une interface IPv6 active.");
+    lines.push(`ipv6 route ${formatIpv6(destination.network)}/${destination.prefix} ${formatIpv6(next)}${route.distance !== undefined ? ` ${route.distance}` : ""}`);
   }
   validateDhcp(device);
   for (const pool of device.dhcpPools ?? []) {

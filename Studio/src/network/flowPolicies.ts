@@ -54,7 +54,7 @@ export function policyMatrix(topology: Topology): PolicyRow[] {
         from: data.ports.filter((port) => port.aclIn === acl.name).map((port) => port.name).join(", ") || "Unbound ACL",
         to: "—", source: `${rule.source.address}/${rule.source.prefix}`,
         destination: `${rule.destination.address}/${rule.destination.prefix}`,
-        services: rule.protocol, action: rule.action, nat: "—",
+        services: rule.protocol + (rule.destinationPort !== undefined ? `/${rule.destinationPort}` : ""), action: rule.action, nat: "—",
       }))),
     ];
   });

@@ -88,6 +88,7 @@ const deviceShape = {
       gateway: true,
       dhcp: true,
       ipv6: true,
+      ipv6Gateway: true,
       ospfArea: true,
       natRole: true,
       aclIn: true,
@@ -159,7 +160,8 @@ const deviceShape = {
     networks: [addressShape],
   },
   vrrp: [{ interface: true, group: true, virtualIp: true, priority: true }],
-  routes: [{ network: true, prefix: true, nextHop: true }],
+  routes: [{ network: true, prefix: true, nextHop: true, distance: true }],
+  ipv6Routes: [{ destination: true, nextHop: true, distance: true }],
   dhcpPools: [
     {
       name: true,
@@ -180,6 +182,7 @@ const deviceShape = {
           protocol: true,
           source: addressShape,
           destination: addressShape,
+          destinationPort: true,
         },
       ],
     },
@@ -272,6 +275,7 @@ function validPortSettings(port: Record<string, unknown>): boolean {
     optional(port.gateway, text) &&
     optional(port.dhcp, (item) => typeof item === "boolean") &&
     optional(port.ipv6, text) &&
+    optional(port.ipv6Gateway, text) &&
     optional(port.ospfArea, (item) => integer(item, 0, 4294967295)) &&
     optional(port.natRole, (item) => item === "inside" || item === "outside") &&
     optional(port.aclIn, text) &&
@@ -353,9 +357,10 @@ function validDeviceSettings(device: Record<string, unknown>): boolean {
           record(route) &&
           text(route.network) &&
           integer(route.prefix, 0, 32) &&
-          text(route.nextHop),
+          text(route.nextHop) && optional(route.distance, v => integer(v, 1, 254)),
       ),
     ) &&
+    optional(device.ipv6Routes, item => listOf(item, route => record(route) && text(route.destination) && text(route.nextHop) && optional(route.distance, v => integer(v, 1, 254)))) &&
     optional(device.dhcpPools, (item) =>
       listOf(
         item,
@@ -385,7 +390,8 @@ function validDeviceSettings(device: Record<string, unknown>): boolean {
             (rule) =>
               record(rule) &&
               (rule.action === "permit" || rule.action === "deny") &&
-              (rule.protocol === "ip" || rule.protocol === "icmp") &&
+              ["ip", "icmp", "tcp", "udp"].includes(String(rule.protocol)) &&
+              optional(rule.destinationPort, v => (rule.protocol === "tcp" || rule.protocol === "udp") && integer(v, 1, 65535)) &&
               validAddress(rule.source) &&
               validAddress(rule.destination),
           ),

@@ -1,3 +1,4 @@
+import { auditInteroperability } from "./interop.ts";
 import { ipv4ToNumber, type Device } from "./model.ts";
 import { type Topology, type Site } from "./projects.ts";
 import { diagnose } from "./simulation.ts";
@@ -32,6 +33,7 @@ export function auditTopology(topology: Topology): AuditFinding[] {
     title: "Cohérence réseau",
     explanation: issue.message,
   }));
+  findings.push(...auditInteroperability(topology));
   const push = (
     severity: AuditFinding["severity"],
     title: string,

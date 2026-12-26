@@ -5,6 +5,7 @@ import {
   diagnose,
   listDhcpLeases,
   simulatePing,
+  simulateFlow,
   simulateLinkFailure,
 } from "../src/network/simulation.ts";
 import type { NetworkNode, Topology } from "../src/network/projects.ts";
@@ -212,4 +213,56 @@ test("OSPF does not advertise an interface outside the selected area", () => {
     node.data.ports[1].ospfArea = 0;
   }
   assert.equal(simulatePing(topology, "PC1", "PC2").reachable, false);
+});
+
+
+test("TCP and UDP logical flows respect transport ACL protocol and destination port", () => {
+  const topology = routed();
+  const router = topology.nodes[1].data;
+  topology.nodes[0].data.routes = [{ network: "192.168.20.0", prefix: 24, nextHop: "10.0.0.2" }];
+  router.routes = [{ network: "192.168.10.0", prefix: 24, nextHop: "10.0.0.1" }];
+  router.ports[1].aclIn = "WEB";
+  router.acls = [{ name: "WEB", rules: [
+    { action: "permit", protocol: "tcp", destinationPort: 443, source: { address: "0.0.0.0", prefix: 0 }, destination: { address: "0.0.0.0", prefix: 0 } },
+    { action: "permit", protocol: "tcp", destinationPort: 49152, source: { address: "0.0.0.0", prefix: 0 }, destination: { address: "0.0.0.0", prefix: 0 } },
+  ] }];
+  assert.equal(simulateFlow(topology, "PC1", "PC2", { protocol: "tcp", sourcePort: 49152, destinationPort: 443 }).status, "reachable");
+  assert.equal(simulateFlow(topology, "PC1", "PC2", { protocol: "tcp", sourcePort: 49152, destinationPort: 80 }).status, "blocked");
+  assert.equal(simulateFlow(topology, "PC1", "PC2", { protocol: "udp", sourcePort: 49152, destinationPort: 443 }).status, "blocked");
+  assert.equal(simulatePing(topology, "PC1", "PC2").status, "blocked");
+});
+
+
+test("OSPF multi-area logical path crosses the backbone and rejects broken area adjacencies", () => {
+  const topology = routed();
+  const [a,b] = topology.nodes;
+  a.data.ospf = { process: 1, routerId: "1.1.1.1" };
+  b.data.ospf = { process: 10, routerId: "2.2.2.2" };
+  a.data.ports[0].ospfArea = 10;
+  a.data.ports[1].ospfArea = 0;
+  b.data.ports[0].ospfArea = 20;
+  b.data.ports[1].ospfArea = 0;
+  assert.equal(simulatePing(topology, "PC1", "PC2").status, "reachable");
+  b.data.ports[1].ospfArea = 20;
+  assert.equal(simulatePing(topology, "PC1", "PC2").status, "blocked");
+});
+
+test("floating static routes switch to a modeled backup link in both directions", () => {
+  const topology = routed();
+  const [a, b] = topology.nodes;
+  a.data.ports.push({ ...a.data.ports[1], name: "GigabitEthernet0/0/2", address: "10.0.0.5" });
+  b.data.ports.push({ ...b.data.ports[1], name: "GigabitEthernet0/0/2", address: "10.0.0.6" });
+  topology.edges.push(link(a, 2, b, 2));
+  a.data.routes = [
+    { network: "192.168.20.0", prefix: 24, nextHop: "10.0.0.6", distance: 200 },
+    { network: "192.168.20.0", prefix: 24, nextHop: "10.0.0.2", distance: 1 },
+  ];
+  b.data.routes = [
+    { network: "192.168.10.0", prefix: 24, nextHop: "10.0.0.1", distance: 1 },
+    { network: "192.168.10.0", prefix: 24, nextHop: "10.0.0.5", distance: 200 },
+  ];
+  const result = simulateLinkFailure(topology, "PC1", "PC2", topology.edges[2].id);
+  assert.equal(result.before.status, "reachable");
+  assert.equal(result.after.status, "reachable");
+  assert.equal(topology.edges.length, 4);
 });

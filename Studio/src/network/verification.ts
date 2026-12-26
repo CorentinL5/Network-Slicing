@@ -26,6 +26,7 @@ export function verificationCommands(device: Device): string[] {
           ]
         : [
             "show ip route",
+            ...(device.ports.some(port => port.ipv6) || device.ipv6Routes?.length ? ["show ipv6 interface brief", "show ipv6 route"] : []),
             ...(device.ospf ? ["show ip ospf neighbor"] : []),
             ...(device.bgp ? ["show ip bgp summary"] : []),
             ...(device.vrrp?.length ? ["show vrrp detail"] : []),

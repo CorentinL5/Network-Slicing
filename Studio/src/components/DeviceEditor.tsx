@@ -110,7 +110,7 @@ export function DeviceEditor({
   };
   const compatibility = assessDeviceCompatibility(device, vendors);
   const unmanaged = device.vendor === "generic-unmanaged";
-  const hasServices = !unmanaged && (device.vendor === "fortinet" || device.vendor === "cisco" && device.kind !== "pc" || device.kind === "server" || device.kind === "nas");
+  const hasServices = !unmanaged && (device.vendor === "fortinet" || device.vendor === "mikrotik" || device.vendor === "cisco" && device.kind !== "pc" || device.kind === "server" || device.kind === "nas");
   const hasAdvanced = device.vendor === "cisco" && (device.kind === "switch" || device.kind === "ap");
   const label = (fr: string, en: string) => language === "en" ? en : fr;
   const settingsTab = tab !== "guide" && tab !== "verify" && tab !== "preview";

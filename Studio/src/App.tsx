@@ -53,7 +53,8 @@ import {
 import {
   diagnose,
   listDhcpLeases,
-  simulatePing,
+  simulateFlow,
+  type FlowProbe,
   simulateLinkFailure,
   type SimulationResult,
 } from "./network/simulation";
@@ -644,6 +645,10 @@ function Workspace({
     [prefix, setPrefix] = useState(24),
     [groups, setGroups] = useState("USERS:100, VOICE:50, IOT:20"),
     [plan, setPlan] = useState<PlannedSubnet[]>(project.topology.plan ?? []);
+  const [protocol, setProtocol] = useState<"icmp" | "tcp" | "udp">("icmp");
+  const [destinationPort, setDestinationPort] = useState(443);
+  const [sourcePort, setSourcePort] = useState(49152);
+  const probe: FlowProbe = protocol === "icmp" ? { protocol } : { protocol, sourcePort, destinationPort };
   const [source, setSource] = useState(""),
     [target, setTarget] = useState(""),
     [failureEdge, setFailureEdge] = useState(""),
@@ -1709,6 +1714,8 @@ function Workspace({
                       ))}
                     </select>
                   </label>
+                  <label>{language === "fr" ? "Protocole" : "Protocol"}<select value={protocol} onChange={event => { setProtocol(event.target.value as typeof protocol); setSimulation(null); setBaseline(null); }}><option value="icmp">ICMP (ping)</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+                  {protocol !== "icmp" && <><label>{language === "fr" ? "Port source" : "Source port"}<input type="number" min={1} max={65535} value={sourcePort} onChange={event => { setSourcePort(Number(event.target.value)); setSimulation(null); setBaseline(null); }}/></label><label>{language === "fr" ? "Port destination" : "Destination port"}<input type="number" min={1} max={65535} value={destinationPort} onChange={event => { setDestinationPort(Number(event.target.value)); setSimulation(null); setBaseline(null); }}/></label></>}
                   <label>
                     Scénario de panne
                     <select
@@ -1744,18 +1751,20 @@ function Workspace({
                           source,
                           target,
                           failureEdge,
+                          probe,
                         );
                         setBaseline(result.before);
                         setSimulation(result.after);
                       } else {
                         setBaseline(null);
-                        setSimulation(simulatePing(topology, source, target));
+                        setSimulation(simulateFlow(topology, source, target, probe));
                       }
                     }}
                   >
-                    Tester le ping
+                    {language === "fr" ? "Tester le flux" : "Test flow"}
                   </button>
                 </div>
+                <p className="muted">{language === "fr" ? "Test logique de routage et de filtrage. Ne vérifie pas l’écoute du service ni l’établissement d’une session TCP." : "Logical routing and filtering check. Does not check service availability or TCP session establishment."}</p>
                 {simulation && (
                   <div
                     className={
@@ -1827,10 +1836,7 @@ function Workspace({
                   </p>
                 ))}
                 <p className="muted">
-                  Simulation logique IPv4 : VLAN, sous-réseaux, routes
-                  statiques, DHCP local, ACL, filtrage ICMP FortiGate et OSPF
-                  intra-aire. Les tunnels VPN, NAT, BGP, IPv6 et protocoles de
-                  redondance ne sont pas simulés.
+                  {language === "fr" ? "Simulation logique IPv4 : VLAN, routes statiques, DHCP local, ACL et filtrage ICMP/TCP/UDP, OSPF via le backbone. NAT, VIP, VPN, BGP et redondance dynamique restent à vérifier séparément." : "Logical IPv4 simulation: VLANs, static routes, local DHCP, ICMP/TCP/UDP filtering and OSPF via the backbone. NAT, VIPs, VPNs, BGP and dynamic redundancy require separate verification."}
                 </p>
               </>
             )}

@@ -76,3 +76,12 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline-color:va
 .command-search { flex-direction:row; }
 .command-search svg { flex-shrink:0; color:var(--subtle); }
 .command-search input { flex:1; }
+
+.overlay .modal { background:var(--surface); color:var(--ink); border:1px solid var(--line); }
+.overlay .modal .modal-header h2,.overlay .modal .section-title { color:var(--ink); }
+.overlay .modal .script-tabs button { background:var(--panel); color:var(--ink); border-color:var(--line); }
+.overlay .modal .script-tabs button.active { background:var(--accent); color:#fff; }
+:root[data-theme="dark"] .overlay .modal .script-tabs button.active { color:#201713; }
+:root[data-theme="dark"] .overlay .modal .success-result { background:#1b3b31; color:#b5edce; border-color:#426a56; }
+:root[data-theme="dark"] .overlay .modal .guide-note { background:var(--panel); color:var(--ink); border-color:var(--line); }
+:root[data-theme="dark"] .overlay .modal .diagnostics .warning { color:#f0bb83; }

@@ -2,7 +2,7 @@ import { zipSync, strToU8 } from "fflate";
 import type { Configuration, Device } from "./model.ts";
 import { subnetMask } from "./model.ts";
 import { buildIpamInventory } from "./ipam.ts";
-import { parseIpv6Cidr } from "./ipv6.ts";
+import { parseIpv6, parseIpv6Cidr, ipv6Network } from "./ipv6.ts";
 import { buildDeploymentDependencies, type DeploymentDependency } from "./deploymentDependencies.ts";
 import { summarizePhysical } from "./physical.ts";
 import { qualificationMatrix } from "./qualification.ts";
@@ -34,9 +34,16 @@ function clientConfig(device: Device): Configuration {
         `Passerelle : ${port.gateway || "non définie"}`,
       );
     else lines.push("Adresse IPv4 non définie.");
+    if (port.ipv6Gateway && !port.ipv6) throw new Error("Configurez l’adresse IPv6 avant la passerelle.");
     if (port.ipv6) {
-      parseIpv6Cidr(port.ipv6);
-      lines.push(`IPv6 statique : ${port.ipv6} (vérifier le préfixe et les paramètres de passerelle IPv6 localement).`);
+      const address = parseIpv6Cidr(port.ipv6);
+      lines.push(`IPv6 statique : ${port.ipv6}`);
+      if (port.ipv6Gateway) {
+        const gateway = parseIpv6(port.ipv6Gateway);
+        if (gateway === 0n || gateway === address.address || (gateway >> 120n) === 255n || ipv6Network(gateway, address.prefix) !== address.network)
+          throw new Error("Passerelle IPv6 invalide ou hors sous-réseau.");
+        lines.push(`Passerelle IPv6 : ${port.ipv6Gateway}`);
+      } else lines.push("Confirmez la passerelle IPv6 ou les annonces de routeur sur le système.");
     }
   }
   return {

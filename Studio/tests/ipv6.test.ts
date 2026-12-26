@@ -53,3 +53,22 @@ test("IPv6 checks direct VLAN paths and leaves routing unknown", () => {
   t.nodes[1].data.ports[0].ipv6 = "2001:db8:1::2/64";
   assert.equal(simulateIpv6(t, "A", port, "2001:db8:1::2").status, "unknown");
 });
+
+test("routed IPv6 verifies static paths and the return route between clients", () => {
+  const a = node("A", "pc"), b = node("B", "pc"), r1 = node("R1", "router"), r2 = node("R2", "router");
+  Object.assign(a.data.ports[0], { ipv6: "2001:db8:1::2/64", ipv6Gateway: "2001:db8:1::1", enabled: true });
+  Object.assign(b.data.ports[0], { ipv6: "2001:db8:2::2/64", ipv6Gateway: "2001:db8:2::1", enabled: true });
+  Object.assign(r1.data.ports[0], { ipv6: "2001:db8:1::1/64", enabled: true });
+  Object.assign(r1.data.ports[1], { ipv6: "2001:db8:3::1/64", enabled: true });
+  Object.assign(r2.data.ports[0], { ipv6: "2001:db8:2::1/64", enabled: true });
+  Object.assign(r2.data.ports[1], { ipv6: "2001:db8:3::2/64", enabled: true });
+  r1.data.ipv6Routes = [{ destination: "2001:db8:2::/64", nextHop: "2001:db8:3::2" }];
+  r2.data.ipv6Routes = [{ destination: "2001:db8:1::/64", nextHop: "2001:db8:3::1" }];
+  const edge = (source: NetworkNode, i: number, target: NetworkNode, j: number) => ({ id: source.id+target.id, source: source.id, target: target.id, sourceHandle: source.data.ports[i].name, targetHandle: target.data.ports[j].name });
+  const t: Topology = { nodes: [a,b,r1,r2], edges: [edge(a,0,r1,0), edge(r1,1,r2,1), edge(r2,0,b,0)] };
+  const result = simulateIpv6(t, a.id, a.data.ports[0].name, "2001:db8:2::2");
+  assert.equal(result.status, "reachable");
+  assert.deepEqual(result.path, ["A","R1","R2","B"]);
+  r2.data.ipv6Routes = [];
+  assert.equal(simulateIpv6(t, a.id, a.data.ports[0].name, "2001:db8:2::2").status, "blocked");
+});

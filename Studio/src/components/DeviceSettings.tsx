@@ -160,6 +160,8 @@ export function DeviceSettings({
   const server = device.kind === "server" || device.kind === "nas";
   const forti = device.vendor === "fortinet";
   const routedServices = router || forti;
+  const staticRouting = routedServices || device.vendor === "mikrotik" && device.kind === "router";
+  const ipv6Routes = device.ipv6Routes ?? [];
   const advanced = cisco && device.kind !== "pc";
   const updatePort = (patch: Partial<Port>) =>
     change({ ports: replace(device.ports, portIndex, { ...port, ...patch }) });
@@ -525,7 +527,7 @@ export function DeviceSettings({
                   change={(gateway) => updatePort({ gateway })}
                 />
               )}
-              {router && (
+              {(router || device.kind === "pc") && (
                 <Text
                   label="Adresse IPv6 (CIDR)"
                   value={port.ipv6 ?? ""}
@@ -533,6 +535,7 @@ export function DeviceSettings({
                   placeholder="2001:db8::1/64"
                 />
               )}
+              {device.kind === "pc" && <Text label="Passerelle IPv6" value={port.ipv6Gateway ?? ""} change={ipv6Gateway => updatePort({ ipv6Gateway })} placeholder="2001:db8::1"/>}
               {router && (
                 <Text
                   label="Relais DHCP vers le serveur (facultatif)"
@@ -679,10 +682,10 @@ export function DeviceSettings({
       )}
       </>}
       {(section === "services" || section === "all") && <>
-      {(routedServices || server) && (
+      {(staticRouting || server) && (
         <section>
           <h3>{t("Services réseau")}</h3>
-          {routedServices && (
+          {staticRouting && (
             <details>
               <summary>Routes statiques ({routes.length})</summary>
               <p className="field-help">{t("Indiquez le réseau distant et l'adresse IP de la passerelle suivante. 0.0.0.0/0 est la route par défaut.")}</p>
@@ -717,6 +720,7 @@ export function DeviceSettings({
                       })
                     }
                   />
+                  <label>{t("Distance administrative (facultative)")}<input type="number" min={1} max={254} value={route.distance ?? ""} placeholder={device.vendor === "fortinet" ? "10" : "1"} onChange={event => change({ routes: replace(routes, i, { ...route, distance: event.target.value ? Number(event.target.value) : undefined }) })}/></label>
                 </div>
               ))}
               <Add
@@ -732,7 +736,18 @@ export function DeviceSettings({
               />
             </details>
           )}
-          <details>
+          {router && <details data-technology="ipv6-routes">
+            <summary>{t("Routes statiques IPv6")} ({ipv6Routes.length})</summary>
+            <p className="field-help">{t("Le prochain saut IPv6 doit être directement joignable. Utilisez ::/0 pour la route par défaut. Une distance supérieure permet de préparer une route de secours.")}</p>
+            {ipv6Routes.map((route, i) => <div className="settings-card" key={i}>
+              <div className="card-title">IPv6 {i+1}<Remove label="Supprimer route" action={() => change({ ipv6Routes: remove(ipv6Routes, i) })}/></div>
+              <Text label="Préfixe IPv6 destination" value={route.destination} change={destination => change({ ipv6Routes: replace(ipv6Routes, i, { ...route, destination }) })}/>
+              <Text label="Prochain saut IPv6" value={route.nextHop} change={nextHop => change({ ipv6Routes: replace(ipv6Routes, i, { ...route, nextHop }) })}/>
+              <label>{t("Distance administrative (facultative)")}<input type="number" min={1} max={254} value={route.distance ?? ""} placeholder="1" onChange={event => change({ ipv6Routes: replace(ipv6Routes, i, { ...route, distance: event.target.value ? Number(event.target.value) : undefined }) })}/></label>
+            </div>)}
+            <Add label="Ajouter une route IPv6" action={() => change({ ipv6Routes: [...ipv6Routes, { destination: "::/0", nextHop: "" }] })}/>
+          </details>}
+          {(routedServices || server) && <details>
             <summary>DHCP ({pools.length} pools)</summary>
             <p className="field-help">{t("Distribuez automatiquement les adresses. Réservez les adresses fixes des serveurs, de la passerelle et des équipements de gestion hors de la plage.")}</p>
             {pools.map((pool, i) => (
@@ -836,7 +851,7 @@ export function DeviceSettings({
                 </select>
               </label>
             )}
-          </details>
+          </details>}
           {routedServices && (
             <details data-technology="ospf">
               <summary>{t("OSPF")}</summary>
@@ -932,12 +947,15 @@ export function DeviceSettings({
                                   ...rule,
                                   protocol: e.target
                                     .value as typeof rule.protocol,
+                                  destinationPort: ["tcp", "udp"].includes(e.target.value) ? rule.destinationPort : undefined,
                                 }),
                               })
                             }
                           >
                             <option value="ip">IP</option>
                             <option value="icmp">ICMP</option>
+                            <option value="tcp">TCP</option>
+                            <option value="udp">UDP</option>
                           </select>
                         </label>
                         <AddressFields
@@ -963,6 +981,7 @@ export function DeviceSettings({
                             })
                           }
                         />
+                        {(["tcp", "udp"].includes(rule.protocol)) && <label>{t("Port destination (facultatif)")}<input type="number" min={1} max={65535} value={rule.destinationPort ?? ""} placeholder={t("Tous les ports")} onChange={event => updateAcl(i, { ...acl, rules: replace(acl.rules, j, { ...rule, destinationPort: event.target.value ? Number(event.target.value) : undefined }) })}/></label>}
                       </div>
                     ))}
                     <Add

@@ -90,6 +90,11 @@ export function ipv6Inventory(topology: Topology): Ipv6InventoryEntry[] {
       const { address, prefix, network } = parseIpv6Cidr(port.ipv6);
       if (address === 0n || (address >> 120n) === 255n) throw new Error("Une interface exige une adresse unicast utilisable.");
       entry.network = formatIpv6(network) + "/" + prefix;
+      if (port.ipv6Gateway) {
+        const gateway = parseIpv6(port.ipv6Gateway);
+        if (gateway === 0n || gateway === address || (gateway >> 120n) === 255n || ipv6Network(gateway, prefix) !== network)
+          throw new Error("Passerelle IPv6 invalide ou hors sous-réseau.");
+      }
       entry.linkLocal = (address >> 118n) === 0x3fan;
       const key = formatIpv6(address);
       if (!entry.linkLocal) {

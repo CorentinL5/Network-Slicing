@@ -1,4 +1,4 @@
-# Network Studio v7 (0.7.9)
+# Network Studio v7 (0.7.10)
 
 Studio web de conception, de configuration et d’audit réseau multiconstructeur, utilisable sur ordinateur et téléphone.
 
@@ -42,7 +42,7 @@ Les projets v1/v2 restent importables. Le stockage navigateur conserve les proje
 | Debian Linux / NAS générique | Fragments d’interfaces, DHCP, BIND DNS, FreeRADIUS, Chrony NTP, Net-SNMPv3, rsyslog et partage Samba NAS |
 | UniFi et Omada | Switch L2, AP, VLAN natif et marqués, SSID, WPA2/WPA3 personnel ou entreprise, RADIUS et isolation des invités. Instructions pour le contrôleur |
 | Aruba, Alcatel-Lucent, Juniper, Huawei VRP, H3C Comware | Profils L2 et CLI VLAN access/trunk |
-| MikroTik RouterOS 7 | Profil routeur IPv4 |
+| MikroTik RouterOS 7 | Adressage et routes IPv4 statiques avec distance administrative |
 | Poste client | IPv4 statique ou DHCP, instructions de configuration |
 
 Chaque profil représente un équipement générique ou un modèle documenté (Cisco C9200L-24T-4G et ISR 4331). Les façades sont des illustrations fonctionnelles génériques. Vérifiez le matériel, le nombre et le nom des interfaces et la version du système avant application. Le catalogue ne constitue pas un inventaire exhaustif de tous les modèles et versions.
@@ -55,11 +55,20 @@ La recherche CVE utilise l’API **NVD 2.0** en direct, sans clé API, et le dic
 
 ## Simulation et déploiement
 
-Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques, DHCP directement joignable, ACL ICMP, OSPF intra-aire approximatif et règles ICMP FortiGate avec retour stateful. La simulation ne reproduit pas l’intégralité des protocoles réels. NAT, VIP, tunnels VPN, routage BGP, convergence multi-aire, routage IPv6, redondance STP/LACP/VRRP, Wi-Fi et trafic applicatif ne sont pas simulés. Le relais DHCP peut être configuré mais son trafic n’est pas simulé.
+Simulation logique IPv4 : VLAN, sous-réseaux, routes statiques avec distance et basculement de liaison modélisé, DHCP directement joignable, filtrage ICMP/TCP/UDP, OSPF logique intra-aire et inter-aires via le backbone 0, règles FortiGate avec retour stateful. Le planificateur IPv6 vérifie les chemins locaux et le routage statique Cisco avec passerelles de postes. Ce contrôle ne modélise pas les temporisations, métriques OSPF réelles, sessions TCP, écoute des services, NAT, VIP, VPN, BGP, STP/LACP/VRRP, annonces IPv6, DHCPv6 ou relais DHCP. Les résultats restent des vérifications du modèle.
 
 Aucune connexion directe aux appareils n’est effectuée. Les configurations peuvent être exportées pour le laboratoire ou pour une intervention préparée avec des essais déclarés. Les fonctions qui exigent des secrets, un certificat, une décision de sécurité ou un modèle particulier sont guidées dans le document de déploiement. Les scripts Linux contiennent des fragments nommés à appliquer séparément. La qualification sur matériel physique reste à effectuer. Le parcours de mise en service repose sur l’application manuelle des scripts et des guides.
 
 ## Architecture
+
+### V7.10 — Fonctions réseau et interopérabilité
+
+- Cisco IOS XE : ACL TCP/UDP avec port destination, routes IPv4 de secours et routes statiques IPv6, vérification de la table IPv6. Les passerelles IPv6 statiques sont configurables sur les postes clients (adresses du même préfixe, sans adresse link-local en passerelle).
+- MikroTik RouterOS 7 et FortiGate : routes IPv4 statiques avec distance facultative. Le modèle permet de tester une panne de lien et une route alternative directement joignable.
+- Contrôles multiconstructeurs des ports access/trunk, VLAN natif et asymétrie, sous-réseau de liaison, adjacence OSPF, ASN BGP, VRRP, liens parallèles et sélecteurs VPN réciproques. Les diagnostics sont des avertissements lorsque l'état réel ne peut pas être déduit du projet.
+- FortiGate : guide IPsec bilatéral, validation des paramètres, procédure SD-WAN guidée pour deux WAN actifs. Les secrets, politiques de tunnel et migration SD-WAN sont réglés par le technicien selon le firmware.
+- Simulation logique de flux ICMP/TCP/UDP avec ports et chemin retour, OSPF inter-aires par backbone et routes IPv6 statiques. Les tests de laboratoire et la qualification modèle/firmware restent nécessaires.
+- Références officielles : [Cisco IPv6 static routing IOS XE 17](https://www.cisco.com/c/en/us/td/docs/routers/ios-xe/ip-routing/b-ip-routing/m_ip6-route-static-xe.html), [Cisco IPv4 ACL](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/security/acls/acls-configuration-guide/access-control-lists.html), [MikroTik IP routing](https://help.mikrotik.com/docs/spaces/ROS/pages/328084/IP%2BRouting), [FortiGate VPN site-à-site](https://docs.fortinet.com/document/fortigate/7.4.10/administration-guide/913287/basic-site-to-site-vpn-with-pre-shared-key), [FortiGate link monitoring and failover](https://docs.fortinet.com/document/fortigate/7.4.3/administration-guide/723056/link-monitoring-and-failover).
 
 ### V7.8 — Atelier d’ingénierie
 
@@ -103,7 +112,7 @@ Aucune connexion directe aux appareils n’est effectuée. Les configurations pe
 - Interface avec sélecteur français/anglais, assistant, éditeur et guides pédagogiques traduits. Certains diagnostics dynamiques et documents techniques restent dans leur langue d’origine.
 - Application web installable, avec cache hors connexion après chargement du studio. Les services externes (CVE et cloud) exigent une connexion.
 - Profils de commutation L2 Huawei VRP et H3C Comware, en plus des constructeurs existants.
-- IPv6 : calcul de sous-réseaux /64, inventaire, adresses statiques, détection des doublons et simulation de chemin local par VLAN. Le routage, RA et DHCPv6 restent à développer.
+- IPv6 : calcul de sous-réseaux /64, inventaire, adresses statiques, détection des doublons et simulation de chemin local par VLAN. Le routage statique Cisco est disponible depuis la V0.7.10. RA et DHCPv6 restent à développer.
 - Matrice des ACL et des règles FortiGate, création guidée de règles IPv4 ciblées avec contrôle de recouvrement, CSV.
 - Schémas L1/L2/L3 avec filtres par site et export SVG, PNG et PDF paysage A4/A3. La vue L3 inclut les liens intersites logiques.
 - Nomenclature des équipements, racks, accessoires et câbles déclarés, estimation budgétaire à prix saisis et CSV.

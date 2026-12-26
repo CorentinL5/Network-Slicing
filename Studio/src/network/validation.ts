@@ -88,14 +88,20 @@ export function validateDhcp(device: Device) {
       throw new Error("Les réseaux des pools DHCP se chevauchent.");
   }
 }
+export function validateRouteDistance(distance?: number) {
+  if (distance !== undefined && (!Number.isInteger(distance) || distance < 1 || distance > 254)) throw new Error("Distance administrative invalide (1–254).");
+}
+
 export function ensureAdvancedSupport(device: Device) {
+  if (device.kind !== "pc" && device.ports.some(port => port.ipv6Gateway)) throw new Error("Passerelle IPv6 : prise en charge sur poste client uniquement.");
+  if (device.ipv6Routes?.length && !(device.vendor === "cisco" && device.kind === "router")) throw new Error(`${device.hostname} : routage statique IPv6 non pris en charge.`);
   if (
     ["cisco", "fortinet", "servers"].includes(device.vendor) ||
     device.kind === "pc"
   )
     return;
   if (
-    device.routes?.length ||
+    (device.routes?.length && device.vendor !== "mikrotik") ||
     device.dhcpPools?.length ||
     device.ospf ||
     device.acls?.length ||
